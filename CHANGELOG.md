@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.66.0] - 2026-10-06
+
+### Added
+
+- Exposed `GetUUID` on `Wingify` and `VWO`. It deterministically generates a UUID for a given `userId` and account ID. The generated UUID is the same one the SDK uses internally and remains consistent for the same user-account pair. Initialization is not required.
+
+```csharp
+using WingifyFmeSdk;
+
+// Generate UUID for a user
+string userId = "user-123";
+string accountId = "123456";
+string uuid = Wingify.GetUUID(userId, accountId);
+
+Console.WriteLine("Generated UUID: " + uuid);
+// Output: Generated UUID: CC25A368ADA0542699EAD62489811105
+```
+
+```csharp
+using VWOFmeSdk;
+
+string userId = "user-123";
+string accountId = "123456";
+string uuid = VWO.GetUUID(userId, accountId);
+```
+
 ## [1.65.0] - 2026-09-10
 
 ### Added

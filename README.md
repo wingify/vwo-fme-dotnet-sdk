@@ -1103,6 +1103,63 @@ var wingifyInstance = Wingify.Init(wingifyInitOptions);
 
 ---
 
+### Get UUID for a user and VWO account
+
+The `GetUUID` method allows you to generate a UUID that gets stored on VWO by providing a `userId` and `accountId`. This UUID is generated using a deterministic algorithm based on the user and account identifiers, ensuring consistent UUID generation for the same user-account combination. The value matches the visitor UUID the SDK generates internally for that user during flag evaluation and tracking.
+
+This method does not require the SDK to be initialized.
+
+#### Parameters
+
+| **Parameter** | **Description**                    | **Required** | **Type** | **Example**  |
+| ------------- | ---------------------------------- | ------------ | -------- | ------------ |
+| `userId`      | The unique identifier for the user | Yes          | String   | `"user-123"` |
+| `accountId`   | The account ID                     | Yes          | String   | `"123456"`   |
+
+#### Return Value
+
+Returns a UUID string formatted without dashes and in uppercase (e.g., `"CC25A368ADA0542699EAD62489811105"`).
+
+#### Example Usage
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
+```csharp
+using VWOFmeSdk;
+
+// Generate UUID for a user
+string userId = "user-123";
+string accountId = "123456";
+string uuid = VWO.GetUUID(userId, accountId);
+
+Console.WriteLine("Generated UUID: " + uuid);
+// Output: Generated UUID: CC25A368ADA0542699EAD62489811105
+```
+
+</details>
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```csharp
+using WingifyFmeSdk;
+
+// Generate UUID for a user
+string userId = "user-123";
+string accountId = "123456";
+string uuid = Wingify.GetUUID(userId, accountId);
+
+Console.WriteLine("Generated UUID: " + uuid);
+// Output: Generated UUID: CC25A368ADA0542699EAD62489811105
+```
+
+</details>
+
+---
+
 ### Version History
 
 The version history tracks changes, improvements, and bug fixes in each version. For a full history, see the [CHANGELOG.md](https://github.com/wingify/vwo-fme-dotnet-sdk/blob/master/CHANGELOG.md).

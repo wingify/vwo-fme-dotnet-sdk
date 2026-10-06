@@ -179,5 +179,18 @@ namespace WingifyFmeSdk
 
             return instance;
         }
+
+        /// <summary>
+        /// Generates the visitor UUID the SDK uses for a user and account.
+        /// The result matches the UUID stored for that user during flag evaluation and tracking.
+        /// Does not require <see cref="Init"/>.
+        /// </summary>
+        /// <param name="userId">The unique identifier for the user.</param>
+        /// <param name="accountId">The account ID.</param>
+        /// <returns>A UUID string without dashes, in uppercase.</returns>
+        public static string GetUUID(string userId, string accountId)
+        {
+            return UUIDUtils.GetUUID(userId, accountId);
+        }
     }
 }
