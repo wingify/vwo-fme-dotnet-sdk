@@ -56,7 +56,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                     LogManager.GetInstance().ErrorLog(
                         "INVALID_ATTRIBUTE_LIST_FORMAT",
                         new Dictionary<string, string> {},
-                        new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                        new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                     return false;
                 }
                 var listId = matcher.Groups[1].Value;
@@ -212,7 +212,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 LogManager.GetInstance().ErrorLog(
                     "INVALID_WEB_TESTING_CAMPAIGN_VARIATION_OPERAND_TYPE",
                     new Dictionary<string, string> { { "type", type } },
-                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                 return false;
             }
 
@@ -222,7 +222,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 LogManager.GetInstance().ErrorLog(
                     "INVALID_WEB_TESTING_CAMPAIGN_VARIATION_OPERAND_EMPTY",
                     new Dictionary<string, string>(),
-                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                 return false;
             }
 
@@ -233,7 +233,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 LogManager.GetInstance().ErrorLog(
                     "INVALID_WEB_TESTING_CAMPAIGN_VARIATION_OPERAND_EMPTY",
                     new Dictionary<string, string>(),
-                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                 return false;
             }
 
@@ -247,7 +247,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 LogManager.GetInstance().ErrorLog(
                     "INVALID_WEB_TESTING_CAMPAIGN_VARIATION_OPERAND_FORMAT",
                     new Dictionary<string, string> { { "operand", trimmedCampaignVariationOperand } },
-                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                    new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
             }
 
             return resultObj.result;

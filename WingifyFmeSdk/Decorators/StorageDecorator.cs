@@ -61,7 +61,7 @@ namespace WingifyFmeSdk.Decorators
                     { "key", "featureKey" }
                 }, new Dictionary<string, object>
                 {
-                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId }
+                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId }
                 });
                 return null;
             }
@@ -73,7 +73,7 @@ namespace WingifyFmeSdk.Decorators
                     { "key", "Context or Context.Id" }
                 }, new Dictionary<string, object>
                 {
-                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId.ToString() }
+                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId.ToString() }
                 });
                 return null;
             }
@@ -93,7 +93,7 @@ namespace WingifyFmeSdk.Decorators
                     { "key", "Variation:(rolloutKey, experimentKey or rolloutVariationId)" }
                 }, new Dictionary<string, object>
                 {
-                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId }
+                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId }
                 });
                 return null;
             }
@@ -105,7 +105,7 @@ namespace WingifyFmeSdk.Decorators
                     { "key", "Variation:(experimentKey or rolloutVariationId)" }
                 }, new Dictionary<string, object>
                 {
-                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId }
+                    { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId }
                 });
                 return null;
             }

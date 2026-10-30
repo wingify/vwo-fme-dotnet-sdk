@@ -41,6 +41,8 @@ namespace WingifyFmeSdk.Api
         public static GetFlag GetFlag(string featureKey, Settings settings, WingifyContext context, HooksManager hookManager)
         {
             GetFlag getFlag = new GetFlag();
+            getFlag.SetUUID(context?.VwoUuid);
+            getFlag.SetSessionId(context?.GetSessionId());
             bool shouldCheckForExperimentsRules = false;
 
             // Flag for usage tracking - false if no variation shown call is sent

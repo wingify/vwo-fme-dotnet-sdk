@@ -235,11 +235,18 @@ namespace WingifyFmeSdk.Utils
             properties.D.Event.Props.Variation = variationId.ToString(CultureInfo.InvariantCulture);
             properties.D.Event.Props.IsFirst = 1;
             
-            if(context.VwoSessionId != null)
+            if(context.SessionId != null)
             {
-                properties.D.SessionId = context.VwoSessionId.Value;
+                properties.D.SessionId = context.SessionId.Value;
             }
-            
+
+            // If VwoUuid is present in context, use it as visId/msgId instead of re-hashing context.Id.
+            // This ensures Web UUIDs passed by the client flow through correctly to the network payload.
+            if (!string.IsNullOrEmpty(context.VwoUuid))
+            {
+                properties.D.VisId = context.VwoUuid;
+                properties.D.MsgId = GenerateMsgId(context.VwoUuid);
+            }
 
             // Add post-segmentation variables if they exist in custom variables
             if (postSegmentationVariables != null && customVariables != null)
@@ -303,6 +310,15 @@ namespace WingifyFmeSdk.Utils
             {
                 properties.D.SessionId = sessionId.Value;
             }
+
+            // If VwoUuid is present in context, use it as visId/msgId instead of re-hashing userId.
+            // This ensures Web UUIDs passed by the client flow through correctly to the network payload.
+            if (!string.IsNullOrEmpty(context.VwoUuid))
+            {
+                properties.D.VisId = context.VwoUuid;
+                properties.D.MsgId = GenerateMsgId(context.VwoUuid);
+            }
+
             properties.D.Event.Props.IsCustomEvent = true;
             AddCustomEventProperties(properties, eventProperties);
 
@@ -341,11 +357,28 @@ namespace WingifyFmeSdk.Utils
         /// <returns></returns>
         public static Dictionary<string, object> GetAttributePayloadData(Settings settings, string userId, string eventName, Dictionary<string, object> attributes, long? sessionId)
         {
+            return GetAttributePayloadData(settings, userId, eventName, attributes, sessionId, null);
+        }
+
+        /// <summary>
+        /// Overload that also accepts a WingifyContext to apply the resolved VwoUuid to the network payload.
+        /// </summary>
+        public static Dictionary<string, object> GetAttributePayloadData(Settings settings, string userId, string eventName, Dictionary<string, object> attributes, long? sessionId, WingifyContext context)
+        {
             var properties = GetEventBasePayload(settings, userId, eventName, null, null);
             if (sessionId != null)
             {
                 properties.D.SessionId = sessionId.Value;
             }
+
+            // If VwoUuid is present in context, use it as visId/msgId instead of re-hashing userId.
+            // This ensures Web UUIDs passed by the client flow through correctly to the network payload.
+            if (context != null && !string.IsNullOrEmpty(context.VwoUuid))
+            {
+                properties.D.VisId = context.VwoUuid;
+                properties.D.MsgId = GenerateMsgId(context.VwoUuid);
+            }
+
             properties.D.Event.Props.IsCustomEvent = true;
 
             foreach (var attribute in attributes)
@@ -601,6 +634,14 @@ namespace WingifyFmeSdk.Utils
             properties.D.Event.Props.IsFirst = 1;
             properties.D.Event.Props.FId = featureId;
 
+            // If VwoUuid is present in context, use it as visId/msgId instead of re-hashing context.Id.
+            // This ensures Web UUIDs passed by the client flow through correctly to the network payload.
+            if (!string.IsNullOrEmpty(context.VwoUuid))
+            {
+                properties.D.VisId = context.VwoUuid;
+                properties.D.MsgId = GenerateMsgId(context.VwoUuid);
+            }
+
             var payload = ConvertEventArchPayloadToDictionary(properties);
             return RemoveNullValues(payload);
         }
@@ -756,9 +797,9 @@ namespace WingifyFmeSdk.Utils
             );
 
             // Add session ID if available
-            if (context.VwoSessionId != null)
+            if (context.SessionId != null)
             {
-                properties.D.SessionId = context.VwoSessionId.Value;
+                properties.D.SessionId = context.SessionId.Value;
             }
 
             // Set message and visitor IDs if a UUID is provided in the context

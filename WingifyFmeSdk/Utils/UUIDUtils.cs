@@ -17,6 +17,7 @@
 #pragma warning restore 1587
 
 using System;
+using System.Text.RegularExpressions;
 using Identifiable;
 
 namespace WingifyFmeSdk.Utils
@@ -63,6 +64,23 @@ namespace WingifyFmeSdk.Utils
             var randomUUID = NamedGuid.Compute(NamedGuidAlgorithm.SHA1, namespaceGuid, randomUUIDv4.ToString());
 
             return randomUUID.ToString();
+        }
+
+        /// <summary>
+        /// Validates whether the given string is a web-generated UUID.
+        /// Performs a basic check that an incoming context.id looks like a web-generated ID:
+        /// D or J + 32 hex chars = 33 chars total.
+        /// </summary>
+        /// <param name="id">The context ID string to validate (e.g. from context.id).</param>
+        /// <returns>True if id matches the web-generated UUID format (D or J followed by 32 hex chars); false otherwise.</returns>
+        public static bool IsWebUuid(string id)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return false;
+            }
+            // Use regex to match the pattern: exactly 'D' or 'J' followed by exactly 32 hex characters
+            return Regex.IsMatch(id, "^[DJ][0-9A-Fa-f]{32}$");
         }
     }
 }

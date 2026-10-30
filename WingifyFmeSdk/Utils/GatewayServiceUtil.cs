@@ -50,7 +50,7 @@ namespace WingifyFmeSdk.Utils
                     {
                         { "an", ApiEnum.GET_FLAG.GetValue() },
                         { "uuid", context.VwoUuid },
-                        { "sId", context.VwoSessionId }
+                        { "sId", context.SessionId }
                     }
                 );
                 return null;
@@ -79,7 +79,7 @@ namespace WingifyFmeSdk.Utils
                         {
                             { "an", ApiEnum.GET_FLAG.GetValue() },
                             { "uuid", context.VwoUuid },
-                            { "sId", context.VwoSessionId }
+                            { "sId", context.SessionId }
                         }
                     );
                     return null;
@@ -96,7 +96,7 @@ namespace WingifyFmeSdk.Utils
                     {
                         { "an", ApiEnum.GET_FLAG.GetValue() },
                         { "uuid", context.VwoUuid },
-                        { "sId", context.VwoSessionId }
+                        { "sId", context.SessionId }
                     }
                 );
                 return null;
