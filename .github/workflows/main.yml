@@ -5,6 +5,13 @@ on:
     branches: [ master, github-action, test ]
   pull_request:
     branches: [ master]
+  workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 'Skip tests and release directly'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -42,3 +49,35 @@ jobs:
           color: "${{job.status == 'success' && '#00FF00' || '#FF0000'}}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_NOTIFICATIONS_BOT_TOKEN }}
+
+  release:
+    needs: build
+    if: |
+      always() &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/master' &&
+      (needs.build.result == 'success' || (github.event.inputs.skip_tests == 'true' && needs.build.result != 'cancelled'))
+    name: Release to NuGet
+    runs-on: ubuntu-latest
+    environment: prod
+    concurrency:
+      group: nuget-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '7.0.x'
+
+      - name: Run release script
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          chmod +x ./scripts/release.sh
+          ./scripts/release.sh
