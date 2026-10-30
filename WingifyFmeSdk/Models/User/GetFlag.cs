@@ -24,6 +24,8 @@ namespace WingifyFmeSdk.Models.User
     {
         private bool isEnabled = false;
         private List<Variable> variables = new List<Variable>();
+        private string uuid;
+        private long? sessionId;
 
         public bool IsEnabled()
         {
@@ -33,6 +35,34 @@ namespace WingifyFmeSdk.Models.User
         public void SetIsEnabled(bool value)
         {
             isEnabled = value;
+        }
+
+        /// <summary>
+        /// Returns the visitor UUID used for this flag evaluation.
+        /// Null when the id was rejected by UseIdForWeb.
+        /// </summary>
+        public string GetUUID()
+        {
+            return uuid;
+        }
+
+        public void SetUUID(string value)
+        {
+            uuid = value;
+        }
+
+        /// <summary>
+        /// Returns the session ID used for this flag evaluation.
+        /// Matches Node/Python/Java getSessionId / get_session_id.
+        /// </summary>
+        public long? GetSessionId()
+        {
+            return sessionId;
+        }
+
+        public void SetSessionId(long? value)
+        {
+            sessionId = value;
         }
 
         public List<Variable> Variables

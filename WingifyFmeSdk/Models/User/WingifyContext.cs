@@ -33,9 +33,10 @@ namespace WingifyFmeSdk.Models.User
         private List<string> postSegmentationVariables = new List<string>();
         private GatewayService _vwo;
         private string _vwo_uuid;
-        private long? _vwo_sessionId;
+        private long? sessionId;
         private string bucketingSeed;
         private Dictionary<string, object> platformVariables = new Dictionary<string, object>();
+        private bool? useIdForWeb;
 
         public string Id
         {
@@ -49,10 +50,10 @@ namespace WingifyFmeSdk.Models.User
             set { _vwo_uuid = value; }
         }
 
-        public long? VwoSessionId
+        public long? SessionId
         {
-            get { return _vwo_sessionId; }
-            set { _vwo_sessionId = value; }
+            get { return sessionId; }
+            set { sessionId = value; }
         }
 
         public string BucketingSeed
@@ -61,8 +62,14 @@ namespace WingifyFmeSdk.Models.User
             set { bucketingSeed = value; }
         }
 
+        public bool? UseIdForWeb
+        {
+            get { return useIdForWeb; }
+            set { useIdForWeb = value; }
+        }
+
         /// <summary>
-        /// Initializes _vwo_uuid and _vwo_sessionId for the current context
+        /// Initializes _vwo_uuid and sessionId for the current context
         /// This should be called after setting the Id property
         /// </summary>
         public void InitializeVwoIdentifiers()
@@ -71,14 +78,26 @@ namespace WingifyFmeSdk.Models.User
             {
                 try
                 {
-                    _vwo_uuid = UUIDUtils.GetUUID(id, SettingsManager.GetInstance().AccountId.ToString());
-                    _vwo_sessionId = FunctionUtil.GetCurrentUnixTimestamp();
+                    if (string.IsNullOrEmpty(_vwo_uuid))
+                    {
+                        _vwo_uuid = UUIDUtils.GetUUID(id, SettingsManager.GetInstance().AccountId.ToString());
+                    }
+                    if (sessionId == null)
+                    {
+                        sessionId = FunctionUtil.GetCurrentUnixTimestamp();
+                    }
                 }
                 catch (Exception)
                 {
                     // If SettingsManager is not initialized, use empty values
-                    _vwo_uuid = null;
-                    _vwo_sessionId = null;
+                    if (string.IsNullOrEmpty(_vwo_uuid))
+                    {
+                        _vwo_uuid = null;
+                    }
+                    if (sessionId == null)
+                    {
+                        sessionId = null;
+                    }
                 }
             }
         }
@@ -131,12 +150,11 @@ namespace WingifyFmeSdk.Models.User
 
         public long? GetSessionId()
         {
-            // Lazy initialization if session ID is not set
-            if (_vwo_sessionId == null && !string.IsNullOrEmpty(id))
+            if (sessionId == null)
             {
-                InitializeVwoIdentifiers();
+                sessionId = FunctionUtil.GetCurrentUnixTimestamp();
             }
-            return _vwo_sessionId;
+            return sessionId;
         }
 
         public Dictionary<string, object> PlatformVariables

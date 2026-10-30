@@ -130,10 +130,10 @@ namespace VWOFlagTesting.Tests
         [Fact]
         public void ShouldSendUsageStatsEvent_ShouldApplySamplingWhenAlwaysApplySamplingIsTrue()
         {
-            var settings = ParseSettings(@"{{
-                ""alwaysApplySampling"": {{ ""server"": true }},
-                ""sampling"": {{ ""usage"": {{ ""server"": 50 }} }}
-            }}");
+            var settings = ParseSettings(@"{
+                ""alwaysApplySampling"": { ""server"": true },
+                ""sampling"": { ""usage"": { ""server"": 50 } }
+            }");
 
             var passingService = new InternalEventsThrottleService(() => 0.0);
             var failingService = new InternalEventsThrottleService(() => 1.0);
@@ -154,10 +154,10 @@ namespace VWOFlagTesting.Tests
         [Fact]
         public void ShouldSendSampledDebugEvent_ShouldApplyDebugSamplingWhenAlwaysApplySamplingIsTrue()
         {
-            var settings = ParseSettings(@"{{
-                ""alwaysApplySampling"": {{ ""server"": true }},
-                ""sampling"": {{ ""debug"": {{ ""server"": 10 }} }}
-            }}");
+            var settings = ParseSettings(@"{
+                ""alwaysApplySampling"": { ""server"": true },
+                ""sampling"": { ""debug"": { ""server"": 10 } }
+            }");
 
             var passingService = new InternalEventsThrottleService(() => 0.0);
             var failingService = new InternalEventsThrottleService(() => 0.5);

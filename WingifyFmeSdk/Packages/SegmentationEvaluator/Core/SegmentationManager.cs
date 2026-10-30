@@ -123,7 +123,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Core
                 {
                     LogManager.GetInstance().ErrorLog("ERROR_SETTING_SEGMENTATION_CONTEXT", 
                         new Dictionary<string, string> { { "err", FunctionUtil.GetFormattedErrorMessage(err as Exception) } },
-                        new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                        new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                 }
             }
         }

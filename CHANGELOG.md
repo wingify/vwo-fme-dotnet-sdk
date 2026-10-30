@@ -5,6 +5,53 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.0] - 2026-10-30
+
+### Added
+
+- **Client-Side UUID Support**:
+  - The SDK now natively validates and accepts VWO web-generated UUIDs passed directly via `context.Id`, bypassing server-side deterministic hashing.
+  - Added a new `UseIdForWeb` property in `WingifyContext` allowing developers to strictly enforce that the provided `Id` must follow the web UUID format.
+  - `GetFlag` returns that visitor UUID from `GetUUID()`. It is null when `UseIdForWeb` rejects the id, and it is kept when a later check fails.
+  - `GetFlag` also returns the session id from `GetSessionId()`, matching Node/Python/Java.
+  - Context session property renamed to `SessionId` (aligned with other SDKs; was `VwoSessionId`).
+  - Settings maps `isWebConnectivityEnabled` via `[JsonProperty]` like the Java SDK.
+
+```csharp
+using WingifyFmeSdk;
+using WingifyFmeSdk.Models.User;
+
+// Pass a VWO web-generated UUID as context.Id (D or J + 32 hex chars)
+var context = new WingifyContext
+{
+    Id = "D1234567890ABCDEF1234567890ABCDEF",
+    SessionId = 1729512000, // optional; SDK generates one if omitted
+    UseIdForWeb = true      // optional; reject non-web IDs
+};
+
+var flag = client.GetFlag("feature-key", context);
+
+string visitorUuid = flag.GetUUID();       // same as context.Id when web UUID is accepted
+long? sessionId = flag.GetSessionId();     // session used for this evaluation
+bool isEnabled = flag.IsEnabled();
+```
+
+```csharp
+using VWOFmeSdk;
+using VWOFmeSdk.Models.User;
+
+var context = new VWOContext
+{
+    Id = "D1234567890ABCDEF1234567890ABCDEF",
+    SessionId = 1729512000,
+    UseIdForWeb = true
+};
+
+var flag = vwoClient.GetFlag("feature-key", context);
+string visitorUuid = flag.GetUUID();
+long? sessionId = flag.GetSessionId();
+```
+
 ## [1.66.0] - 2026-10-06
 
 ### Added

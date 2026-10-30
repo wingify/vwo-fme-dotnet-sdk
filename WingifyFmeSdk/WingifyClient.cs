@@ -146,6 +146,8 @@ namespace WingifyFmeSdk
         {
             string apiName = "getFlag";
             var getFlag = new GetFlag();
+            string uuid = null;
+            long? sessionId = null;
             try
             {
                 LoggerService.Log(LogLevelEnum.DEBUG, "API_CALLED", new Dictionary<string, string> { { "apiName", apiName } });
@@ -156,21 +158,45 @@ namespace WingifyFmeSdk
                     throw new ArgumentException("User ID is required");
                 }
 
+                sessionId = context.SessionId ?? FunctionUtil.GetCurrentUnixTimestamp();
+                context.SessionId = sessionId;
+                getFlag.SetSessionId(sessionId);
+
+                if (this.processedSettings == null)
+                {
+                    LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } }, false);
+                    getFlag.SetIsEnabled(false);
+                    return getFlag;
+                }
+
+                // Resolve from the original id before feature-key and bucketing checks.
+                // A later failure still returns this UUID. UseIdForWeb rejection leaves it null.
+                uuid = GetUUIDFromContext(context, apiName);
+                context.VwoUuid = uuid;
+                getFlag.SetUUID(uuid);
+
                 if (string.IsNullOrEmpty(featureKey))
                 {
                     getFlag.SetIsEnabled(false);
                     throw new ArgumentException("Feature Key is required");
                 }
 
-                if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
+                if (!new SettingsSchema().IsSettingsValid(this.processedSettings))
                 {
                     LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } }, false);
                     getFlag.SetIsEnabled(false);
                     return getFlag;
                 }
-                //Get userId using UserIdUtil if aliasing is enabled and gateway service is provided
+
+                string originalId = context.Id;
                 string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
                 context.Id = userId;
+                if (userId != originalId)
+                {
+                    uuid = GetUUIDFromContext(context, apiName);
+                }
+                context.VwoUuid = uuid;
+                getFlag.SetUUID(uuid);
                   
                 // Check if "bucketingSeed" is present in the context and handle validation
                 if(context.BucketingSeed != null)
@@ -188,6 +214,8 @@ namespace WingifyFmeSdk
             {
                 LogManager.GetInstance().ErrorLog("API_THROW_ERROR", new Dictionary<string, string> { { "apiName", apiName }, { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } });
                 getFlag.SetIsEnabled(false);
+                getFlag.SetUUID(uuid);
+                getFlag.SetSessionId(sessionId ?? context?.SessionId ?? FunctionUtil.GetCurrentUnixTimestamp());
                 return getFlag;
             }
         }
@@ -219,16 +247,19 @@ namespace WingifyFmeSdk
                     throw new ArgumentException("User ID is required");
                 }
 
-                //Get userId using UserIdUtil if aliasing is enabled and gateway service is provided
-                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
-                context.Id = userId;
-
                 if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
                 {
                     LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.TRACK.GetValue() } }, false);
                     resultMap[eventName] = false;
                     return resultMap;
                 }
+
+                // Resolve once, after aliasing, so UseIdForWeb is checked against the aliased id
+                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
+                context.Id = userId;
+                context.VwoUuid = GetUUIDFromContext(context, apiName);
+
+
 
                 bool result = TrackEventAPI.Track(this.processedSettings, eventName, context, eventProperties, hooksManager);
                 resultMap[eventName] = result;
@@ -298,15 +329,15 @@ namespace WingifyFmeSdk
                     throw new ArgumentException("Invalid Context");
                 }
 
-                //Get userId using UserIdUtil if aliasing is enabled and gateway service is provided
-                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
-                context.Id = userId;
-
                 if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
                 {
                     LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.SET_ATTRIBUTE.GetValue() } }, false);
                     return;
                 }
+
+                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
+                context.Id = userId;
+                context.VwoUuid = GetUUIDFromContext(context, apiName);
 
                 SetAttributeAPI.SetAttribute(this.processedSettings, attributeKey, attributeValue, context);
             }
@@ -365,15 +396,15 @@ namespace WingifyFmeSdk
                     throw new ArgumentException("Invalid Context");
                 }
 
-                //Get userId using UserIdUtil if aliasing is enabled and gateway service is provided
-                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
-                context.Id = userId;
-
                 if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
                 {
                     LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.SET_ATTRIBUTE.GetValue() } }, false);
                     return;
                 }
+
+                string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
+                context.Id = userId;
+                context.VwoUuid = GetUUIDFromContext(context, apiName);
 
                 SetAttributeAPI.SetAttribute(this.processedSettings, attributes, context);
             }
@@ -528,6 +559,49 @@ namespace WingifyFmeSdk
             {
                 LogManager.GetInstance().ErrorLog("API_THROW_ERROR", new Dictionary<string, string> { { "apiName", apiName }, { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.FLUSH_EVENTS.GetValue() } });
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Generates a UUID from the context.id
+        /// </summary>
+        /// <param name="context">The context to generate the UUID from</param>
+        /// <param name="apiName">The name of the API calling this method</param>
+        /// <returns>The UUID generated from the context.id</returns>
+        private string GetUUIDFromContext(WingifyContext context, string apiName)
+        {   
+            // check if web connectivity is enabled in settings
+            if (this.processedSettings.IsWebConnectivityEnabled != false)
+            {
+                // if web connectivity is enabled, check if context.id is a valid web UUID by checking its format
+                if (UUIDUtils.IsWebUuid(context.Id))
+                {
+                    // if context.id is a valid web UUID, set it as uuid
+                    LoggerService.Log(LogLevelEnum.DEBUG, "WEB_UUID_FOUND", new Dictionary<string, string> { { "apiName", apiName }, { "uuid", context.Id } });
+                    return context.Id;
+                }
+                // if context.id is not a valid web UUID
+                else
+                {
+                    // if context?.useIdForWeb is true and context.id is not a valid web UUID, throw error
+                    if (context.UseIdForWeb == true)
+                    {
+                        throw new ArgumentException("UUID passed in context.id is not a valid UUID");
+                    }
+                    // if context?.useIdForWeb is false, fallback to server-side UUID derivation
+                    string accountIdStr = this.processedSettings.AccountId.ToString();
+                    string sdkKey = SettingsManager.GetInstance().SdkKey;
+                    string defaultId = context.Id ?? $"{accountIdStr}_{sdkKey}";
+                    return UUIDUtils.GetUUID(defaultId, accountIdStr);
+                }
+            }
+            else
+            {
+                // if web connectivity is disabled, fallback to server-side UUID derivation
+                string accountIdStr = this.processedSettings.AccountId.ToString();
+                string sdkKey = SettingsManager.GetInstance().SdkKey;
+                string defaultId = context.Id ?? $"{accountIdStr}_{sdkKey}";
+                return UUIDUtils.GetUUID(defaultId, accountIdStr);
             }
         }
     }

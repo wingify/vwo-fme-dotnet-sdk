@@ -58,7 +58,7 @@ namespace WingifyFmeSdk.Api
                     }, 
                     new Dictionary<string, object>
                     {
-                        { "an", ApiEnum.TRACK.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId }
+                        { "an", ApiEnum.TRACK.GetValue()}, { "uuid", context.VwoUuid }, { "sId", context.SessionId }
                     }
                     );
                     return false;
@@ -66,7 +66,7 @@ namespace WingifyFmeSdk.Api
             }
             catch (Exception e)
             {
-                LogManager.GetInstance().ErrorLog("ERROR_TRACKING_EVENT", new Dictionary<string, string> { { "eventName", eventName }, { "err", e.Message } }, new Dictionary<string, object> { { "an", ApiEnum.TRACK.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.VwoSessionId } });
+                LogManager.GetInstance().ErrorLog("ERROR_TRACKING_EVENT", new Dictionary<string, string> { { "eventName", eventName }, { "err", e.Message } }, new Dictionary<string, object> { { "an", ApiEnum.TRACK.GetValue() }, { "uuid", context.VwoUuid }, { "sId", context.SessionId } });
                 return false;
             }
         }
@@ -90,7 +90,7 @@ namespace WingifyFmeSdk.Api
                 eventName,
                 context,
                 eventProperties,
-                context.VwoSessionId
+                context.SessionId
             );
 
             var vwoInstance = WingifyClient.GetInstance();

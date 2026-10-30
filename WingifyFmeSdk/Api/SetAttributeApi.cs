@@ -58,7 +58,8 @@ namespace WingifyFmeSdk.Api
                 context.Id,
                 EventEnum.SYNC_VISITOR_PROP.GetValue(),
                 attributes,
-                context.VwoSessionId
+                context.SessionId,
+                context
             );
 
             var vwoInstance = WingifyClient.GetInstance();

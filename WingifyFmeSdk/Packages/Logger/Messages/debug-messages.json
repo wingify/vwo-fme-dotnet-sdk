@@ -8,6 +8,7 @@
   "IMPRESSION_FOR_TRACK_GOAL": "Impression built for event:{eventName} event having Account ID:{accountId}, and user ID:{userId}",
   "IMPRESSION_FOR_SYNC_VISITOR_PROP": "Impression built for {eventName}({brandName} internal event) event for Account ID:{accountId}, and user ID:{userId}",
   "UUID_EXTRACTION_FAILED": "Failed to extract UUID from payload",
+  "WEB_UUID_FOUND": "{brandName} Web Testing identified UUID {uuid} as the Context ID for API {apiName}",
   "EVENT_BATCHING_INITIALIZED": "Event Batching initialized successfully in SDK",
   "EVENT_BATCHING_NOT_INITIALIZED": "Event Batching functionality not initialized. SDK batching is disabled",
   "DEFAULT_EVENT_BATCHING_INITIALIZED": "Default Event Batching functionality initialized",

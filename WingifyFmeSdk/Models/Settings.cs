@@ -44,6 +44,14 @@ namespace WingifyFmeSdk.Models
             get { return isTrackingUsageEnabled; }
             set { isTrackingUsageEnabled = value; }
         }
+        private bool? isWebConnectivityEnabled;
+
+        [JsonProperty("isWebConnectivityEnabled")]
+        public bool? IsWebConnectivityEnabled
+        {
+            get { return isWebConnectivityEnabled; }
+            set { isWebConnectivityEnabled = value; }
+        }
 
         [JsonProperty("holdouts")]
         [JsonConverter(typeof(EmptyObjectToArrayConverter<Holdout>))]
