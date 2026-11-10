@@ -22,6 +22,8 @@ using System.Collections.Generic;
 using WingifyFmeSdk.Models.User;
 using WingifyFmeSdk.Utils;
 using WingifyFmeSdk.Packages.Logger.Enums;
+using WingifyFmeSdk.Packages.Logger.Core;
+using WingifyFmeSdk.Enums;
 using WingifyFmeSdk.Services;
 
 
@@ -159,7 +161,16 @@ namespace WingifyFmeSdk
             var settingsManager = vwoBuilder.GetSettingsManager();
             if (!wasInitialized && settingsManager != null && settingsManager.IsSettingsValid)
             {
-                EventUtil.SendSdkInitEvent();
+                // Skip SDK init telemetry when panic mode is on at first init.
+                if (instance.IsPanicModeActivated())
+                {
+                    LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                        new Dictionary<string, string> { { "apiName", EventEnum.SDK_INIT_EVENT.GetValue() } });
+                }
+                else
+                {
+                    EventUtil.SendSdkInitEvent();
+                }
             }
 
             var internalEventsThrottleService = InternalEventsThrottleService.Default;
@@ -167,7 +178,8 @@ namespace WingifyFmeSdk
 
             long? usageStatsAccountId = InternalEventsSamplingUtil.GetUsageStatsAccountId(settingsDocument);
             if (usageStatsAccountId.HasValue
-                && internalEventsThrottleService.ShouldSendUsageStatsEvent(settingsDocument))
+                && internalEventsThrottleService.ShouldSendUsageStatsEvent(settingsDocument)
+                && !instance.IsPanicModeActivated())
             {
                 int? settingsFetchTime = settingsManager != null ? settingsManager.SettingsFetchTime : (int?)null;
                 EventUtil.SendSDKUsageStatsEvent(

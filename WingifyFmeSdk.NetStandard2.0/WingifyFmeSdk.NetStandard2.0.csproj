@@ -6,7 +6,7 @@
     <AssemblyName>WingifyFmeSdk</AssemblyName>
     <TargetFrameworks>netstandard2.0;net6.0</TargetFrameworks>
     <PackageId>Wingify.FME.Sdk</PackageId>
-    <Version>1.70.1</Version>
+    <Version>1.80.0</Version>
     <Authors>VWO devs</Authors>
     <Company>Wingify</Company>
     <Product>VWO</Product>
@@ -37,6 +37,7 @@
 
     <!-- Constants -->
     <Compile Include="..\WingifyFmeSdk\Constants\Constants.cs" Link="Constants\Constants.cs" />
+    <Compile Include="..\WingifyFmeSdk\Constants\SdkControlWireKeys.cs" Link="Constants\SdkControlWireKeys.cs" />
     <Compile Include="..\WingifyFmeSdk\Constants\SampledDebugErrorTemplateKeys.cs" Link="Constants\SampledDebugErrorTemplateKeys.cs" />
 
     <!-- Decorators -->
@@ -114,6 +115,7 @@
     <Compile Include="..\WingifyFmeSdk\Services\StorageService.cs" Link="Services\StorageService.cs" />
     <Compile Include="..\WingifyFmeSdk\Services\UrlService.cs" Link="Services\UrlService.cs" />
     <Compile Include="..\WingifyFmeSdk\Services\BatchEventQueue.cs" Link="Services\BatchEventQueue.cs" />
+    <Compile Include="..\WingifyFmeSdk\Services\PanicModeForcedRefreshControlService.cs" Link="Services\PanicModeForcedRefreshControlService.cs" />
     <Compile Include="..\WingifyFmeSdk\Services\InternalEventsThrottleService.cs" Link="Services\InternalEventsThrottleService.cs" />
 
     <!-- Utils -->

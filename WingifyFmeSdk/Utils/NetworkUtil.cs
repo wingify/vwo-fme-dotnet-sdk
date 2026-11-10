@@ -503,7 +503,8 @@ namespace WingifyFmeSdk.Utils
                 }
                 else if (eventName != EventEnum.DEBUGGER_EVENT.GetValue() &&
                          eventName != EventEnum.LOG_EVENT.GetValue() &&
-                         eventName != EventEnum.SDK_INIT_EVENT.GetValue())
+                         eventName != EventEnum.SDK_INIT_EVENT.GetValue() &&
+                         eventName != EventEnum.COLLECT_CONTROL_PING.GetValue())
                 {
                     apiName = ApiEnum.TRACK.GetValue();
                     extraDataForMessage = "event: " + (eventName ?? string.Empty);
@@ -539,7 +540,96 @@ namespace WingifyFmeSdk.Utils
                 LogManager.GetInstance().ErrorLog("NETWORK_CALL_FAILED", new Dictionary<string, string> { { "method", "POST" }, { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } }, false);
             }
         }
-        
+
+
+        /// <summary>
+        /// Reads panic / force-refresh control fields from a 2xx DaCDN collect or batch response
+        /// body and updates the <see cref="PanicModeForcedRefreshControlService"/> state.
+        /// Triggers a forced settings refresh via <see cref="WingifyClient.UpdateSettings(bool, bool)"/> when required.
+        ///
+        /// <para>Should be called from <see cref="Packages.NetworkLayer.Client.PostRequestBackgroundWorker"/>
+        /// after every successful POST response.</para>
+        /// </summary>
+        /// <param name="responseData">Parsed response body; <c>null</c> is treated as disable mode OFF.</param>
+        /// <param name="statusCode">HTTP status code; control logic only runs for 2xx.</param>
+        public static void ApplyDaCdnControlFromNetworkResponse(
+            Dictionary<string, object> responseData,
+            int statusCode)
+        {
+            // Only 2xx collect/batch responses can carry panic or force-refresh signals.
+            if (statusCode < 200 || statusCode >= 300) return;
+
+            var client = WingifyClient.GetInstance();
+            var panicService = client?.GetPanicModeForcedRefreshControlService();
+            if (panicService == null) return;
+
+            var result = panicService.ApplyCollectControlPayload(responseData);
+
+            // Dedup: skip if no refresh needed or another thread is already refreshing.
+            if (!result.ShouldTriggerForceRefresh || !panicService.TryStartRefresh())
+                return;
+
+            bool isRefreshFromPanicClear = result.IsRefreshFromPanicClear;
+            // Fetch fresh settings on a background thread so POST worker is not blocked.
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    client.UpdateSettings(true, isRefreshFromPanicClear, Services.SettingsControlApplyMode.POST_PING_FETCH);
+                }
+                finally
+                {
+                    panicService.FinishRefresh(isRefreshFromPanicClear);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Sends a minimal <c>vwo_collectControlPing</c> collect event during disable mode.
+        /// The DaCDN response is processed by <see cref="ApplyDaCdnControlFromNetworkResponse"/>
+        /// so the SDK can learn when disable mode has cleared or a force-refresh is needed.
+        /// </summary>
+        /// <param name="settings">Current settings object (may be null).</param>
+        /// <param name="uuid">UUID embedded in the collect payload, typically derived from the user ID.</param>
+        /// <param name="userId">Human-readable user ID used only for log attribution.</param>
+        /// <param name="sessionId">Optional session ID to forward into the payload.</param>
+        public static void SendPanicCollectHeartbeatRequest(
+            Settings settings,
+            string uuid,
+            string userId,
+            long? sessionId = null)
+        {
+            try
+            {
+                // Minimal collect event — DaCDN response drives panic/refresh state via ApplyDaCdnControlFromNetworkResponse.
+                var eventName  = EventEnum.COLLECT_CONTROL_PING.GetValue();
+                
+                // Set up the standard payload properties and headers
+                var properties = GetEventsBaseProperties(eventName, string.Empty, string.Empty);
+                var payload    = GetEventBasePayload(settings, uuid, eventName,
+                                    string.Empty, string.Empty,
+                                    false, null,
+                                    false /* uuid is already the final value, no re-hashing */);
+
+                // Attach session ID if available
+                if (sessionId.HasValue)
+                    payload.D.SessionId = sessionId.Value;
+
+                var payloadDict = ConvertEventArchPayloadToDictionary(payload);
+                
+                // Fire-and-forget POST; worker parses response and may trigger settings refresh.
+                SendPostApiRequest(properties, RemoveNullValues(payloadDict), string.Empty, string.Empty, null, null);
+            }
+            catch (Exception ex)
+            {
+                // Log failure without crashing the host application
+                LogManager.GetInstance().ErrorLog(
+                    "NETWORK_CALL_FAILED",
+                    new Dictionary<string, string> { { "method", "POST" }, { "err", FunctionUtil.GetFormattedErrorMessage(ex) } },
+                    new Dictionary<string, object> { { "an", "sendPanicCollectHeartbeatRequest" } },
+                    false);
+            }
+        }
 
         /// <summary>
         /// Sends a batch POST request to the Wingify server with the specified payload and account details using enhanced queue system.

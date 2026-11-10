@@ -22,10 +22,9 @@ using System.Threading.Tasks;
 using WingifyFmeSdk.Enums;
 using WingifyFmeSdk.Packages.Logger.Enums;
 using WingifyFmeSdk.Packages.Logger.Core;
-using WingifyFmeSdk.Enums;
+using WingifyFmeSdk.Services;
 using ConstantsNamespace = WingifyFmeSdk.Constants;
 using Newtonsoft.Json;
-using WingifyFmeSdk.Services;
 
 namespace WingifyFmeSdk.Utils
 {
@@ -78,11 +77,18 @@ namespace WingifyFmeSdk.Utils
 
         /// <summary>
         /// Sends a debug event to VWO after applying sampled-event sampling rules.
+        /// Skipped entirely while panic mode is active (no block log).
         /// </summary>
         /// <param name="eventProps">The properties for the event.</param>
-        /// <returns>A task that represents the asynchronous operation.</returns>
         public static void SendDebugEventToVWO(Dictionary<string, object> eventProps = null)
         {
+            // No debugger events while panic mode is active.
+            var panicService = WingifyFmeSdk.WingifyClient.GetCurrentPanicService();
+            if (panicService != null && panicService.IsPanicModeActivated())
+            {
+                return;
+            }
+
             string messageTemplateKey = eventProps != null && eventProps.ContainsKey("msg_t")
                 ? eventProps["msg_t"]?.ToString()
                 : null;

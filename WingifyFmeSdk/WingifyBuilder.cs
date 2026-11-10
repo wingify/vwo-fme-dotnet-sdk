@@ -377,7 +377,8 @@ namespace WingifyFmeSdk
                     requestTimeInterval,
                     this.options.AccountId ?? 0,
                     this.options.SdkKey,
-                    this.options.BatchEventData.FlushCallback
+                    this.options.BatchEventData.FlushCallback,
+                    vwoClient.GetPanicModeForcedRefreshControlService()
                 );
 
                 vwoClient.BatchEventQueue = batchEventQueue; // Link the BatchEventQueue to the vwoClient
@@ -393,7 +394,8 @@ namespace WingifyFmeSdk
                     ConstantsNamespace.Constants.DEFAULT_REQUEST_TIME_INTERVAL,
                     this.options.AccountId ?? 0,
                     this.options.SdkKey,
-                    null
+                    null,
+                    vwoClient.GetPanicModeForcedRefreshControlService()
                 );
                 vwoClient.BatchEventQueue = batchEventQueue;
                 LoggerService.Log(LogLevelEnum.DEBUG, "DEFAULT_EVENT_BATCHING_INITIALIZED", null);
@@ -443,11 +445,24 @@ namespace WingifyFmeSdk
                         var originalSettingsJsonNode = Newtonsoft.Json.Linq.JToken.Parse(originalSettings);
                         if (!Newtonsoft.Json.Linq.JToken.DeepEquals(latestSettingJsonNode, originalSettingsJsonNode))
                         {
+                            var latestDict = JsonConvert.DeserializeObject<Dictionary<string, object>>(latestSettings);
+                            var panicService = vwoClient?.GetPanicModeForcedRefreshControlService();
+                            // Reject older cached polls after a force-refresh applied a newer snapshot (TTS-3135).
+                            if (panicService != null && !panicService.ShouldApplySettingsSnapshot(latestDict))
+                            {
+                                string timestamp = latestDict != null && latestDict.ContainsKey("lastUpdatedOn")
+                                    ? Convert.ToString(latestDict["lastUpdatedOn"])
+                                    : Convert.ToString(latestDict != null && latestDict.ContainsKey("version") ? latestDict["version"] : null);
+                                LoggerService.Log(LogLevelEnum.INFO, "POLLING_SETTINGS_STALE",
+                                    new Dictionary<string, string> { { "timestamp", timestamp ?? string.Empty } });
+                                continue;
+                            }
+
                             originalSettings = latestSettings;
                             LoggerService.Log(LogLevelEnum.INFO, "POLLING_SET_SETTINGS", null);
                             if (vwoClient != null)
                             {
-                                vwoClient.UpdateSettings(originalSettings);
+                                vwoClient.UpdateSettings(originalSettings, false, SettingsControlApplyMode.POLLING);
                             }
                         }
                         else

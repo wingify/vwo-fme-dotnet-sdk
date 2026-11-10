@@ -122,5 +122,8 @@ namespace WingifyFmeSdk.Models
             get { return collectionPrefix; }
             set { collectionPrefix = value; }
         }
+
+        [JsonProperty("sdkMetaInfo")]
+        public Dictionary<string, object> SdkMetaInfo { get; set; }
     }
 }

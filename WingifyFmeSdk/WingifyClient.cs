@@ -30,6 +30,7 @@ using WingifyFmeSdk.Models.Schemas;
 using System.Linq;
 using WingifyFmeSdk.Packages.Logger.Core;
 using WingifyFmeSdk.Enums;
+using System.Threading.Tasks;
 
 namespace WingifyFmeSdk
 {
@@ -46,6 +47,7 @@ namespace WingifyFmeSdk
         };
         private BatchEventQueue batchEventQueue;
         private WingifyBuilder vwoBuilder;
+        private readonly PanicModeForcedRefreshControlService panicControl = new PanicModeForcedRefreshControlService();
         
         public BatchEventQueue BatchEventQueue
         {
@@ -66,8 +68,11 @@ namespace WingifyFmeSdk
                 this.options = options;
                 this.vwoBuilder = vwoBuilder;
                 this.isAliasingEnabled = options.IsAliasingEnabled;
+                // Discard the batch queue immediately if panic latches off → on (TTS-3132).
+                this.panicControl.SetOnPanicActivated(HandlePanicActivated);
                 if (settings == null)
                 {
+                    vwoClientInstance = this;
                     return;
                 }
                 this.Settings = settings;
@@ -78,6 +83,9 @@ namespace WingifyFmeSdk
                 // Init SDKMetaUtil and set SDK version
                 LoggerService.Log(LogLevelEnum.INFO, "CLIENT_INITIALIZED", null);
 
+                // Apply panic-mode / force-refresh signals from the initial settings snapshot.
+                HandleSettingsControlFlags(settings, SettingsControlApplyMode.APPLY);
+
                 vwoClientInstance = this;
             }
             catch (Exception exception)
@@ -87,17 +95,79 @@ namespace WingifyFmeSdk
         }
 
         /// <summary>
+        /// Returns this client's panic / force-refresh control service.
+        /// </summary>
+        /// <returns>The per-client <see cref="PanicModeForcedRefreshControlService"/> instance.</returns>
+        public PanicModeForcedRefreshControlService GetPanicModeForcedRefreshControlService()
+        {
+            return panicControl;
+        }
+
+        /// <summary>
+        /// Returns whether disable mode is latched on for this client.
+        /// </summary>
+        /// <returns><c>true</c> when client-facing APIs must be blocked.</returns>
+        public bool IsPanicModeActivated()
+        {
+            return panicControl.IsPanicModeActivated();
+        }
+
+        /// <summary>
+        /// Returns the current client's control service, or <c>null</c> before init.
+        /// </summary>
+        /// <returns>The active client's service, or <c>null</c>.</returns>
+        internal static PanicModeForcedRefreshControlService GetCurrentPanicService()
+        {
+            return vwoClientInstance?.panicControl;
+        }
+
+        /// <summary>
         /// This method is used to update the settings
         /// </summary>
         /// <param name="newSettings">New settings to be updated</param>
+        /// <param name="isRefreshFromPanicClear">When true, suppresses the settings-updated info log.</param>
+        /// <param name="controlApplyMode">How this snapshot was obtained. Defaults from <paramref name="isRefreshFromPanicClear"/>.</param>
         /// <returns>void</returns>
-        public void UpdateSettings(string newSettings)
+        public void UpdateSettings(
+            string newSettings,
+            bool isRefreshFromPanicClear = false,
+            SettingsControlApplyMode? controlApplyMode = null)
         {
             try
             {
-                this.processedSettings = JsonConvert.DeserializeObject<Settings>(newSettings, JsonSerializerSettings);
+                var candidateSettings = JsonConvert.DeserializeObject<Settings>(newSettings, JsonSerializerSettings);
+                // Invalid schema must not replace campaigns or apply panic / force-refresh (Node parity).
+                if (candidateSettings == null || !new SettingsSchema().IsSettingsValid(candidateSettings))
+                {
+                    LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.INIT.GetValue() } }, false);
+                    return;
+                }
+
+                var rawDict = JsonConvert.DeserializeObject<Dictionary<string, object>>(newSettings);
+                // Reject older/duplicate snapshots before campaigns are applied (TTS-3135).
+                if (rawDict != null && !panicControl.ShouldApplySettingsSnapshot(rawDict))
+                {
+                    string timestamp = rawDict.ContainsKey("lastUpdatedOn")
+                        ? Convert.ToString(rawDict["lastUpdatedOn"])
+                        : Convert.ToString(rawDict.ContainsKey("version") ? rawDict["version"] : null);
+                    LoggerService.Log(LogLevelEnum.INFO, "SETTINGS_UPDATE_SKIPPED_STALE",
+                        new Dictionary<string, string> { { "timestamp", timestamp ?? string.Empty } });
+                    return;
+                }
+
+                this.processedSettings = candidateSettings;
                 SettingsUtil.ProcessSettings(this.processedSettings);
-                LoggerService.Log(LogLevelEnum.INFO, "SETTINGS_UPDATED_SUCCESSFULLY", null);
+                if (!isRefreshFromPanicClear)
+                {
+                    // Panic-clear refresh uses SDK_REENABLED instead of this log.
+                    LoggerService.Log(LogLevelEnum.INFO, "SETTINGS_UPDATED_SUCCESSFULLY", null);
+                }
+
+                var resolvedMode = controlApplyMode
+                    ?? (isRefreshFromPanicClear
+                        ? SettingsControlApplyMode.POST_PING_FETCH
+                        : SettingsControlApplyMode.APPLY);
+                HandleSettingsControlFlags(newSettings, resolvedMode);
             }
             catch (Exception exception)
             {
@@ -109,15 +179,20 @@ namespace WingifyFmeSdk
         /// This method is used to update the settings.
         /// </summary>
         /// <param name="isViaWebhook">Boolean value to indicate if the settings are being fetched via webhook</param>
+        /// <param name="isRefreshFromPanicClear">When true, suppresses the settings-updated info log.</param>
+        /// <param name="controlApplyMode">How the fetched snapshot should apply control. Defaults from <paramref name="isRefreshFromPanicClear"/>.</param>
         /// <returns>Updated settings in JSON string format</returns>
-        public string UpdateSettings(bool isViaWebhook)
+        public string UpdateSettings(
+            bool isViaWebhook,
+            bool isRefreshFromPanicClear = false,
+            SettingsControlApplyMode? controlApplyMode = null)
         {
             string apiName = "updateSettings";
             try
             {
                 // Fetch the new settings from the server based on the webhook flag
                 this.Settings = SettingsManager.GetInstance().FetchSettings(isViaWebhook);
-                UpdateSettings(this.Settings);  // Call the method that takes a settings string
+                UpdateSettings(this.Settings, isRefreshFromPanicClear, controlApplyMode);
                 return this.Settings;
             }
             catch (Exception exception)
@@ -125,6 +200,130 @@ namespace WingifyFmeSdk
                 LogManager.GetInstance().ErrorLog("SETTINGS_FETCH_FAILED", new Dictionary<string, string> { { "apiName", apiName }, { "isViaWebhook", isViaWebhook.ToString() }, { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.INIT.GetValue() } });
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Deserializes the raw settings JSON and feeds it into this client's
+        /// <see cref="PanicModeForcedRefreshControlService"/>. Forced refresh is kicked off
+        /// asynchronously so the calling thread is never blocked.
+        /// </summary>
+        /// <param name="rawSettingsJson">Raw settings JSON string from init, polling, or webhook.</param>
+        /// <param name="mode">How this snapshot was obtained.</param>
+        /// <returns>void</returns>
+        private void HandleSettingsControlFlags(string rawSettingsJson, SettingsControlApplyMode mode)
+        {
+            if (string.IsNullOrEmpty(rawSettingsJson)) return;
+            try
+            {
+                var rawDict = JsonConvert.DeserializeObject<Dictionary<string, object>>(rawSettingsJson);
+                if (rawDict == null) return;
+
+                var result = panicControl.ApplySettingsControl(rawDict, mode);
+
+                if (result.NeedsCollectPingConfirmation)
+                {
+                    // Settings/polling are not trusted for on/off — ping DaCDN to confirm.
+                    Task.Run(() => ConfirmControlViaCollectPing());
+                }
+
+                if (!result.ShouldTriggerForceRefresh || !panicControl.TryStartRefresh()) return;
+
+                bool isRefreshFromPanicClear = result.IsRefreshFromPanicClear;
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        UpdateSettings(true, isRefreshFromPanicClear, SettingsControlApplyMode.POST_PING_FETCH);
+                    }
+                    finally
+                    {
+                        panicControl.FinishRefresh(isRefreshFromPanicClear);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                LogManager.GetInstance().ErrorLog(
+                    "ERROR_UPDATING_SETTINGS",
+                    new Dictionary<string, string> { { "err", FunctionUtil.GetFormattedErrorMessage(ex) } },
+                    new Dictionary<string, object> { { "an", "handleSettingsControlFlags" } },
+                    false);
+            }
+        }
+
+        /// <summary>
+        /// Confirms panic with a control ping. DaCDN is the source of truth.
+        /// </summary>
+        /// <returns>void</returns>
+        private void ConfirmControlViaCollectPing()
+        {
+            if (!panicControl.TryStartPanicClearConfirmation())
+                return;
+
+            try
+            {
+                var settingsManager = SettingsManager.GetInstance();
+                if (settingsManager?.AccountId == null || string.IsNullOrEmpty(settingsManager.SdkKey))
+                    return;
+
+                // Use account/sdk composite ID — same pattern as other internal collect calls.
+                string userId = $"{settingsManager.AccountId}_{settingsManager.SdkKey}";
+                string uuid = UUIDUtils.GetUUID(userId, settingsManager.AccountId.ToString());
+                NetworkUtil.SendPanicCollectHeartbeatRequest(this.processedSettings, uuid, userId);
+            }
+            catch
+            {
+                // Fail-safe: keep the current latch when confirmation ping fails.
+            }
+            finally
+            {
+                panicControl.FinishPanicClearConfirmation();
+            }
+        }
+
+        /// <summary>
+        /// Discards queued events when panic latches from off to on (TTS-3132).
+        /// </summary>
+        /// <returns>void</returns>
+        private void HandlePanicActivated()
+        {
+            if (batchEventQueue == null) return;
+            int discardedCount = batchEventQueue.DiscardQueuedEvents();
+            if (discardedCount > 0)
+            {
+                LoggerService.Log(LogLevelEnum.INFO, "EVENTS_DISCARDED_DUE_TO_PANIC_MODE",
+                    new Dictionary<string, string> { { "count", discardedCount.ToString() } });
+            }
+        }
+
+        /// <summary>
+        /// Resolves the hashed SDK UUID for a user id.
+        /// </summary>
+        /// <param name="userId">Human-readable user id.</param>
+        /// <returns>Hashed UUID, or the raw id when account id is unavailable.</returns>
+        private static string ResolveHeartbeatUuid(string userId)
+        {
+            var accountId = SettingsManager.GetInstance()?.AccountId;
+            if (accountId == null || string.IsNullOrEmpty(userId)) return userId;
+            return UUIDUtils.GetUUID(userId, accountId.ToString());
+        }
+
+        /// <summary>
+        /// Logs that an API is blocked and sends a hashed collect-control ping.
+        /// </summary>
+        /// <param name="apiName">Blocked API name for the log.</param>
+        /// <param name="userId">Human-readable user id.</param>
+        /// <param name="sessionId">Optional session id to forward on the ping.</param>
+        /// <returns>void</returns>
+        private void BlockApiAndSendCollectPing(string apiName, string userId, long? sessionId = null)
+        {
+            LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                new Dictionary<string, string> { { "apiName", apiName } });
+            NetworkUtil.SendPanicCollectHeartbeatRequest(
+                this.processedSettings,
+                ResolveHeartbeatUuid(userId),
+                userId,
+                sessionId);
         }
 
         /// <summary>
@@ -188,6 +387,15 @@ namespace WingifyFmeSdk
                     return getFlag;
                 }
 
+                // Block getFlag after validation if panic mode is activated; send collect ping.
+                if (panicControl.IsPanicModeActivated())
+                {
+                    BlockApiAndSendCollectPing(apiName, context.Id, context.GetSessionId());
+                    getFlag.SetIsEnabled(false);
+                    return getFlag;
+                }
+                
+                //Get userId using UserIdUtil if aliasing is enabled and gateway service is provided
                 string originalId = context.Id;
                 string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
                 context.Id = userId;
@@ -254,12 +462,18 @@ namespace WingifyFmeSdk
                     return resultMap;
                 }
 
+                // Block track after validation if panic mode is activated; send collect ping.
+                if (panicControl.IsPanicModeActivated())
+                {
+                    BlockApiAndSendCollectPing(apiName, context.Id, context.GetSessionId());
+                    resultMap[eventName] = false;
+                    return resultMap;
+                }
+
                 // Resolve once, after aliasing, so UseIdForWeb is checked against the aliased id
                 string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
                 context.Id = userId;
                 context.VwoUuid = GetUUIDFromContext(context, apiName);
-
-
 
                 bool result = TrackEventAPI.Track(this.processedSettings, eventName, context, eventProperties, hooksManager);
                 resultMap[eventName] = result;
@@ -335,6 +549,13 @@ namespace WingifyFmeSdk
                     return;
                 }
 
+                // Block setAttribute after validation if panic mode is activated; send collect ping.
+                if (panicControl.IsPanicModeActivated())
+                {
+                    BlockApiAndSendCollectPing(apiName, context.Id, context.GetSessionId());
+                    return;
+                }
+
                 string userId = UserIdUtil.GetUserId(context.Id, this.isAliasingEnabled);
                 context.Id = userId;
                 context.VwoUuid = GetUUIDFromContext(context, apiName);
@@ -399,6 +620,13 @@ namespace WingifyFmeSdk
                 if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
                 {
                     LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.SET_ATTRIBUTE.GetValue() } }, false);
+                    return;
+                }
+
+                // Block setAttribute after validation if panic mode is activated; send collect ping.
+                if (panicControl.IsPanicModeActivated())
+                {
+                    BlockApiAndSendCollectPing(apiName, context.Id, context.GetSessionId());
                     return;
                 }
 
@@ -490,6 +718,13 @@ namespace WingifyFmeSdk
                     throw new ArgumentException("TypeError: Invalid context");
                 }
 
+                // Block setAlias after input validation if panic mode is activated; send collect ping.
+                if (panicControl.IsPanicModeActivated())
+                {
+                    BlockApiAndSendCollectPing(apiName, userId);
+                    return false;
+                }
+
                 var result = AliasingUtil.SetAlias(userId, aliasId);
                 return result != null;
             }
@@ -534,15 +769,24 @@ namespace WingifyFmeSdk
         }
 
         /// <summary>
-        /// Flushes the events manually from the batch events queue
+        /// Flushes the events manually from the batch events queue.
+        /// Blocked during disable mode (no collect ping is sent, unlike other APIs).
         /// </summary>
-        /// <returns>True if flush was successful, false otherwise</returns>
+        /// <returns><c>true</c> if flush succeeded; <c>false</c> if blocked, batching disabled, or an error occurred.</returns>
         public bool FlushEvents()
         {
             string apiName = "FlushEvents";
             try
             {
                 LoggerService.Log(LogLevelEnum.DEBUG, "API_CALLED", new Dictionary<string, string> { { "apiName", apiName } });
+
+                if (panicControl.IsPanicModeActivated())
+                {
+                    // Flush is blocked during disable mode — no collect ping (unlike other APIs).
+                    LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                        new Dictionary<string, string> { { "apiName", apiName } });
+                    return false;
+                }
                 
                 if (this.batchEventQueue != null)
                 {

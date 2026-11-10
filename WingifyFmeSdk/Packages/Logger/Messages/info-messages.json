@@ -35,5 +35,17 @@
   "USER_NOT_EXCLUDED_DUE_TO_HOLDOUT": "User ID:{userId} is not excluded from feature:{featureKey} due to any holdout groups",
   "HOLDOUT_SEGMENTATION_SKIP": "No segments found for holdout with id: {holdoutId} for user ID:{userId}; Hence skipping segmentation.",
   "SEGMENTATION_PASSED_HOLDOUT": "Segmentation passed for holdout ID:{holdoutId} for user ID:{userId}",
+  "PANIC_MODE_ACTIVATED": "SDK is in disable mode (disable timestamp: {panicTs}). All client-facing API calls will not execute until the SDK is enabled again.",
+  "PANIC_MODE_CLEARED_VIA_RESPONSE": "SDK enabled again via network response. Feature flag evaluations have resumed.",
+  "PANIC_MODE_CLEARED_VIA_SETTINGS": "SDK enabled again via settings update. Feature flag evaluations have resumed.",
+  "FORCE_REFRESH_TRIGGERED": "Force settings refresh triggered by {source} (refresh timestamp: {refreshTs}). Fetching latest settings.",
+  "FORCE_REFRESH_COMPLETED": "Force settings refresh completed. SDK is now running with updated settings.",
+  "SDK_REENABLED": "SDK is enabled again and updated settings fetched.",
+  "PANIC_MODE_TIMESTAMP_UPDATED": "SDK disable mode control timestamp updated to {panicTs}.",
+  "API_BLOCKED_BY_PANIC_MODE": "API {apiName} is blocked because SDK is in disable mode.",
+  "EVENTS_DISCARDED_DUE_TO_PANIC_MODE": "Discarded {count} queued batch event(s) because SDK entered disable mode.",
+  "SETTINGS_SNAPSHOT_STALE": "Rejecting stale/duplicate settings snapshot. Incoming: {incoming}, Last seen: {lastSeen}.",
+  "SETTINGS_UPDATE_SKIPPED_STALE": "Skipping stale settings update. Timestamp: {timestamp} (already seen newer).",
+  "POLLING_SETTINGS_STALE": "Polling skipped stale settings. Timestamp: {timestamp} (already seen newer).",
   "USAGE_TRACKING_DISPATCHED": "FE track usage call dispatched for Account ID:{accountId}, User ID:{userId}, and feature key:{featureKey}"
 }

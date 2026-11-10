@@ -171,8 +171,8 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
                         var networkManager = NetworkManager.GetInstance();
                         response = networkManager.PostAsync(queuedRequest.Request, queuedRequest.FlushCallback, null, null);
                         
-                        // Handle response if context is provided (for debug events, logging, etc.)
-                        if (queuedRequest.ResponseDataForDebugging != null && response != null)
+                        // Handle response to extract DaCDN tokens and debug events
+                        if (response != null)
                         {
                             HandleResponse(response, queuedRequest.Request, queuedRequest.ResponseDataForDebugging);
                         }
@@ -205,8 +205,11 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
 
         /// <summary>
         /// Handles the response after PostAsync completes.
-        /// Executes the response handling logic (debug events, logging, etc.)
+        /// Sends debug events on failure and applies panic / force-refresh control from the response body.
         /// </summary>
+        /// <param name="response">HTTP response from the POST call.</param>
+        /// <param name="request">Original request model (used for UUID in debug events).</param>
+        /// <param name="responseDataForDebugging">Payload and metadata for debug event construction.</param>
         private void HandleResponse(ResponseModel response, RequestModel request, ResponseDataForDebugging responseDataForDebugging)
         {
             try
@@ -234,15 +237,49 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
                 // Log error if status code is not 2xx (regardless of retries)
                 if (response != null && (response.GetStatusCode() < ConstantsNamespace.Constants.HTTP_SUCCESS_MIN || response.GetStatusCode() > ConstantsNamespace.Constants.HTTP_SUCCESS_MAX))
                 {
-                    var responseModel = new ResponseModel();
-                    responseModel.SetError(response.GetError() as Exception);
-                    responseModel.SetStatusCode(response.GetStatusCode());
+                    if (responseDataForDebugging != null)
+                    {
+                        var responseModel = new ResponseModel();
+                        responseModel.SetError(response.GetError() as Exception);
+                        responseModel.SetStatusCode(response.GetStatusCode());
 
-                    var debugEventProps = NetworkUtil.CreateNetworkAndRetryDebugEvent(responseModel, responseDataForDebugging.Payload, responseDataForDebugging.ApiName, responseDataForDebugging.ExtraDataForMessage);
-                    debugEventProps["uuid"] = request.GetUuid();
-                    DebuggerServiceUtil.SendDebugEventToVWO(debugEventProps);
-                    LogManager.GetInstance().ErrorLog("NETWORK_CALL_FAILED", new Dictionary<string, string> { { "method", "POST" }, { "err", FunctionUtil.GetFormattedErrorMessage(response?.GetError() as Exception) ?? "No response" } }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } }, false);
+                        var debugEventProps = NetworkUtil.CreateNetworkAndRetryDebugEvent(responseModel, responseDataForDebugging.Payload, responseDataForDebugging.ApiName, responseDataForDebugging.ExtraDataForMessage);
+                        debugEventProps["uuid"] = request.GetUuid();
+                        DebuggerServiceUtil.SendDebugEventToVWO(debugEventProps);
+                        LogManager.GetInstance().ErrorLog("NETWORK_CALL_FAILED", new Dictionary<string, string> { { "method", "POST" }, { "err", FunctionUtil.GetFormattedErrorMessage(response?.GetError() as Exception) ?? "No response" } }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } }, false);
+                    }
                 }
+
+                // Every successful POST may include panicMode / forceRefresh in the response body.
+                string rawResponseData = response?.GetData();
+                Dictionary<string, object> responseDict = null;
+                bool shouldApplyControl = true;
+                if (rawResponseData != null)
+                {
+                    if (rawResponseData.Trim().Length == 0)
+                    {
+                        // Empty body means disable mode is OFF (same as {}).
+                        responseDict = new Dictionary<string, object>();
+                    }
+                    else
+                    {
+                        try
+                        {
+                            var token = Newtonsoft.Json.Linq.JToken.Parse(rawResponseData);
+                            if (token.Type == Newtonsoft.Json.Linq.JTokenType.Object)
+                                responseDict = token.ToObject<Dictionary<string, object>>();
+                            else
+                                responseDict = null; // Primitive body ("ok", 1) → treat as no control payload.
+                        }
+                        catch (Exception)
+                        {
+                            // Invalid JSON is not a control payload — leave panic unchanged.
+                            shouldApplyControl = false;
+                        }
+                    }
+                }
+                if (shouldApplyControl)
+                    NetworkUtil.ApplyDaCdnControlFromNetworkResponse(responseDict, response.GetStatusCode());
             }
             catch (Exception ex)
             {

@@ -23,6 +23,7 @@ namespace WingifyFmeSdk.Enums
     public enum EventEnum
     {
         VARIATION_SHOWN,
+        COLLECT_CONTROL_PING,
         SYNC_VISITOR_PROP,
         LOG_EVENT,
         SDK_INIT_EVENT,
@@ -39,6 +40,8 @@ namespace WingifyFmeSdk.Enums
             {
                 case EventEnum.VARIATION_SHOWN:
                     return "vwo_variationShown";
+                case EventEnum.COLLECT_CONTROL_PING:
+                    return "vwo_collectControlPing";
                 case EventEnum.SYNC_VISITOR_PROP:
                     return "vwo_syncVisitorProp";
                 case EventEnum.LOG_EVENT:

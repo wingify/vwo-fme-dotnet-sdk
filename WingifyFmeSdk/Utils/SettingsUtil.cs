@@ -42,11 +42,17 @@ namespace WingifyFmeSdk.Utils
             try
             {
                 var campaigns = settings.Campaigns;
-                for (int i = 0; i < campaigns.Count; i++)
+                
+                // In case of Panic Mode on, the settings come with empty features and campaigns list.
+                // The below check handles it and prevents NullReferenceException.
+                if (campaigns != null)
                 {
-                    var campaign = campaigns[i];
-                    SetVariationAllocation(campaign);
-                    campaigns[i] = campaign;
+                    for (int i = 0; i < campaigns.Count; i++)
+                    {
+                        var campaign = campaigns[i];
+                        SetVariationAllocation(campaign);
+                        campaigns[i] = campaign;
+                    }
                 }
                 AddLinkedCampaignsToSettings(settings);
                 AddIsGatewayServiceRequiredFlag(settings);
@@ -63,10 +69,14 @@ namespace WingifyFmeSdk.Utils
         /// <param name="settings"></param>
         private static void AddLinkedCampaignsToSettings(Settings settings)
         {
-            var campaignMap = settings.Campaigns.ToDictionary(campaign => campaign.Id, campaign => campaign);
+            if (settings.Features == null) return;
+            var campaigns = settings.Campaigns ?? new List<Campaign>();
+            var campaignMap = campaigns.ToDictionary(campaign => campaign.Id, campaign => campaign);
 
             foreach (var feature in settings.Features)
             {
+                if (feature.Rules == null) continue;
+
                 var rulesLinkedCampaignModel = feature.Rules.Select(rule =>
                 {
                     if (!campaignMap.TryGetValue(rule.CampaignId, out var originalCampaign))
@@ -105,17 +115,19 @@ namespace WingifyFmeSdk.Utils
         {
             var pattern = new Regex(@"\b(country|region|city|os|device_type|browser_string|ua|browser_version|os_version)\b|""custom_variable""\s*:\s*{\s*""name""\s*:\s*""inlist\([^)]*\)""");
 
-            foreach (var feature in settings.Features)
+            if (settings.Features != null)
             {
-                if (feature.RulesLinkedCampaign == null)
-                    continue;
-
-                foreach (var rule in feature.RulesLinkedCampaign)
+                foreach (var feature in settings.Features)
                 {
-                    if (rule.Variations == null || rule.Variations.Count == 0)
-                    {
+                    if (feature.RulesLinkedCampaign == null)
                         continue;
-                    }
+
+                    foreach (var rule in feature.RulesLinkedCampaign)
+                    {
+                        if (rule.Variations == null || rule.Variations.Count == 0)
+                        {
+                            continue;
+                        }
 
                     var segments = (rule.Type == CampaignTypeEnum.ROLLOUT.GetValue() || rule.Type == CampaignTypeEnum.PERSONALIZE.GetValue())
                         ? rule.Variations[0].Segments
@@ -133,6 +145,7 @@ namespace WingifyFmeSdk.Utils
                     }
                 }
             }
+            } // Close if (settings.Features != null)
 
             if (settings.Holdouts != null)
             {

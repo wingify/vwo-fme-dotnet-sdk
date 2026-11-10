@@ -40,24 +40,56 @@ namespace WingifyFmeSdk.Services
         private readonly int accountId;
         private readonly string sdkKey;
         private IFlushInterface flushCallback;
+        private readonly PanicModeForcedRefreshControlService panicControl;
 
-        public BatchEventQueue(int eventsPerRequest, int requestTimeInterval, int accountId, string sdkKey, IFlushInterface flushCallback = null)
+        public BatchEventQueue(
+            int eventsPerRequest,
+            int requestTimeInterval,
+            int accountId,
+            string sdkKey,
+            IFlushInterface flushCallback = null,
+            PanicModeForcedRefreshControlService panicControl = null)
         {
             this.eventsPerRequest = eventsPerRequest;
             this.requestTimeInterval = requestTimeInterval;
             this.accountId = accountId;
             this.sdkKey = sdkKey;
             this.flushCallback = flushCallback;
+            this.panicControl = panicControl;
 
             LoggerService.Log(LogLevelEnum.DEBUG, "BatchEventQueue initialized with eventsPerRequest: " + eventsPerRequest + " and requestTimeInterval: " + requestTimeInterval);
         }
 
         /// <summary>
         /// Enqueues an event to the batch queue.
+        /// Events are dropped (not queued) while disable mode is active.
         /// </summary>
         /// <param name="eventData">The event data to enqueue.</param>
         public void Enqueue(Dictionary<string, object> eventData)
         {
+            // Do not queue events while disable mode is active.
+            if (panicControl != null && panicControl.IsPanicModeActivated())
+            {
+                // Walk nested payload shape to log the blocked event name when available.
+                string eventName = "event";
+                if (eventData != null &&
+                    eventData.TryGetValue("d", out var dObj) &&
+                    dObj is Dictionary<string, object> dDict &&
+                    dDict.TryGetValue("event", out var eventObj) &&
+                    eventObj is Dictionary<string, object> eventDict &&
+                    eventDict.TryGetValue("props", out var propsObj) &&
+                    propsObj is Dictionary<string, object> propsDict &&
+                    propsDict.TryGetValue("name", out var nameObj) &&
+                    nameObj != null)
+                {
+                    eventName = nameObj.ToString();
+                }
+
+                LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                    new Dictionary<string, string> { { "apiName", eventName } });
+                return;
+            }
+
             batchQueue.Enqueue(eventData);
             LoggerService.Log(LogLevelEnum.DEBUG, $"Event added to queue. Current queue size: {batchQueue.Count}");
 
@@ -94,10 +126,19 @@ namespace WingifyFmeSdk.Services
 
         /// <summary>
         /// Flushes the batch queue by sending all events to the server.
+        /// During disable mode, queued events are discarded and no network call is made.
         /// </summary>
-        /// <returns>True if events were successfully sent, false if skipped or failed to send</returns>
+        /// <param name="isManualFlush">When <c>true</c>, logs queue size before flushing.</param>
+        /// <returns>void</returns>
         public void Flush(bool isManualFlush = false)
         {
+            // Drop queued events and skip network send during disable mode.
+            if (panicControl != null && panicControl.IsPanicModeActivated())
+            {
+                DiscardAndLogQueuedEventsDueToPanic();
+                return;
+            }
+
             lock (_lock)
             {
                 if (isManualFlush)
@@ -109,6 +150,10 @@ namespace WingifyFmeSdk.Services
 
                         // In manual flush, flush all the events present in the queue at this moment in a single batch
                         var eventsToSend = DequeueBatch(queueSize);
+
+                        // Panic can latch after drain (TTS-3132). Do not send events already dequeued.
+                        if (ShouldSkipSendBecausePanicLatchedMidFlush())
+                            return;
 
                         LoggerService.Log(LogLevelEnum.INFO, $"Flushing {eventsToSend.Count} events manually.");
 
@@ -134,6 +179,10 @@ namespace WingifyFmeSdk.Services
                     //flush at most eventsPerRequest events in a single batch
                     List<Dictionary<string, object>> eventsToSend = DequeueBatch(eventsPerRequest);
 
+                    // Panic can latch after drain (TTS-3132). Do not send events already dequeued.
+                    if (ShouldSkipSendBecausePanicLatchedMidFlush())
+                        return;
+
                     SendBatchEvents(eventsToSend);
             
                     // Stop the timer only if the queue is empty after this automatic flush
@@ -144,6 +193,53 @@ namespace WingifyFmeSdk.Services
 
                 }
             }
+        }
+
+        /// <summary>
+        /// Removes every queued event without sending them and stops the batch timer (TTS-3132).
+        /// </summary>
+        /// <returns>Number of events discarded.</returns>
+        public int DiscardQueuedEvents()
+        {
+            int discardedCount = 0;
+            while (batchQueue.TryDequeue(out _))
+            {
+                discardedCount++;
+            }
+            // Cancel the flush timer so a later tick cannot send events queued before panic.
+            StopTimer(force: true);
+            return discardedCount;
+        }
+
+        /// <summary>
+        /// Logs that flush is blocked and discards remaining queued events without sending them.
+        /// </summary>
+        /// <returns>void</returns>
+        private void DiscardAndLogQueuedEventsDueToPanic()
+        {
+            // Same logs as Node BatchEventsQueue.flush when panic is already on.
+            LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                new Dictionary<string, string> { { "apiName", "flushEvents" } });
+            int discardedCount = DiscardQueuedEvents();
+            if (discardedCount > 0)
+            {
+                LoggerService.Log(LogLevelEnum.INFO, "EVENTS_DISCARDED_DUE_TO_PANIC_MODE",
+                    new Dictionary<string, string> { { "count", discardedCount.ToString() } });
+            }
+        }
+
+        /// <summary>
+        /// Returns whether panic latched after this flush already drained events, so the send must be skipped.
+        /// Remaining queued events are discarded; drained events are dropped and not re-queued (TTS-3132).
+        /// </summary>
+        /// <returns><c>true</c> when the caller must return without sending the drained batch.</returns>
+        private bool ShouldSkipSendBecausePanicLatchedMidFlush()
+        {
+            // Recheck after DequeueBatch so a concurrent off→on latch cannot still POST drained events.
+            if (panicControl == null || !panicControl.IsPanicModeActivated())
+                return false;
+            DiscardAndLogQueuedEventsDueToPanic();
+            return true;
         }
 
         /// <summary>
