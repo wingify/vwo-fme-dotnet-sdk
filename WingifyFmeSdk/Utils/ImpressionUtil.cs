@@ -91,7 +91,7 @@ namespace WingifyFmeSdk.Utils
                     EventEnum.VARIATION_SHOWN.GetValue(),
                     context.UserAgent,
                     context.IpAddress);
-                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress, campaignInfo);
+                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress, campaignInfo, null, context.Id);
             }
         }
 
@@ -150,7 +150,7 @@ namespace WingifyFmeSdk.Utils
             else
             {
                 var properties = NetworkUtil.GetEventsBaseProperties(EventEnum.VARIATION_SHOWN.GetValue(), context.UserAgent, context.IpAddress);
-                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress, campaignInfo);
+                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress, campaignInfo, null, context.Id);
             }
         }
 
@@ -194,7 +194,7 @@ namespace WingifyFmeSdk.Utils
             {
                 // Dispatch directly over the network if batching is disabled
                 var queryParams = NetworkUtil.GetEventsBaseProperties(EventEnum.TRACK_USAGE.GetValue(), context.UserAgent, context.IpAddress);
-                NetworkUtil.SendPostApiRequest(queryParams, payload, context.UserAgent, context.IpAddress, null);
+                NetworkUtil.SendPostApiRequest(queryParams, payload, context.UserAgent, context.IpAddress, null, null, context.Id);
             }
         }
 

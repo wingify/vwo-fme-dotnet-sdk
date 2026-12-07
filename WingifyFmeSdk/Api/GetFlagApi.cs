@@ -420,17 +420,40 @@ namespace WingifyFmeSdk.Api
                 foreach (var rule in rollOutRules)
                 {
                     Dictionary<string, object> evaluateRuleResult = RuleEvaluationUtil.EvaluateRule(settings, feature, rule, context, evaluatedFeatureMap, new Dictionary<int, string>(), storageService, decision);
-                    bool preSegmentationResult = (bool)evaluateRuleResult["preSegmentationResult"];
-                    if (preSegmentationResult)
-                    {
+                    bool isForceUserApplicable = (bool)evaluateRuleResult[ConstantsNamespace.Constants.KEY_FORCED_USER_CHECK];
+                    // Combined eligibility from force lists, MEG, and targeting: Force Off skips the rule; Force On applies variation and skips traffic.
+                    if (isForceUserApplicable)
+                    {   
+                        Variation whitelistedVariation = (Variation)evaluateRuleResult["whitelistedObject"];
+                        if (whitelistedVariation != null)
+                        {
+                            // Forced IN: apply rollout experience and skip traffic
+                            getFlag.SetIsEnabled(true);
+                            decision["isUserPartOfCampaign"] = true;
+                            getFlag.Variables = whitelistedVariation.Variables ?? new List<Variable>();
+                            shouldCheckForExperimentsRules = true;
+                            Dictionary<string, object> featureMap = new Dictionary<string, object>
+                            {
+                                { "rolloutId", rule.Id },
+                                { "rolloutKey", rule.Key },
+                                { "rolloutVariationId", whitelistedVariation.Id }
+                            };
+                            evaluatedFeatureMap[featureKey] = featureMap;
+                            UpdateIntegrationsDecisionObject(rule, whitelistedVariation, passedRulesInformation, decision);
+
+                            // Impression already sent by RuleEvaluationUtil for forced rollout
+                            isVariationShownFired = true;
+                            break;
+                        }
+
                         rolloutRulesToEvaluate.Add(rule);
-                        Dictionary<string, object> featureMap = new Dictionary<string, object>
+                        Dictionary<string, object> passedFeatureMap = new Dictionary<string, object>
                         {
                             { "rolloutId", rule.Id },
                             { "rolloutKey", rule.Key },
                             { "rolloutVariationId", rule.Variations[0].Id }
                         };
-                        evaluatedFeatureMap[featureKey] = featureMap;
+                        evaluatedFeatureMap[featureKey] = passedFeatureMap;
                         break;
                     }
                 }
@@ -474,8 +497,8 @@ namespace WingifyFmeSdk.Api
                     bool preSegmentationResult = (bool)evaluateRuleResult["preSegmentationResult"];
                     if (preSegmentationResult)
                     {
-                        Variation whitelistedObject = (Variation)evaluateRuleResult["whitelistedObject"];
-                        if (whitelistedObject == null)
+                        Variation whitelistedVariation = (Variation)evaluateRuleResult["whitelistedObject"];
+                        if (whitelistedVariation == null)
                         {
                             experimentRulesToEvaluate.Add(rule);
                         }
@@ -487,10 +510,10 @@ namespace WingifyFmeSdk.Api
 
                             getFlag.SetIsEnabled(true);
                             decision["isUserPartOfCampaign"] = true;
-                            getFlag.Variables = whitelistedObject.Variables;
+                            getFlag.Variables = whitelistedVariation.Variables;
                             passedRulesInformation["experimentId"] = rule.Id;
                             passedRulesInformation["experimentKey"] = rule.Key;
-                            passedRulesInformation["experimentVariationId"] = whitelistedObject.Id;
+                            passedRulesInformation["experimentVariationId"] = whitelistedVariation.Id;
                         }
                         break;
                     }

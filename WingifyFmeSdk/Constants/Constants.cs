@@ -102,5 +102,7 @@ namespace WingifyFmeSdk.Constants
         public const string INTERNAL_EVENTS_DEBUG_SAMPLING_KEY = "debug";
         public const int INTERNAL_EVENTS_DEFAULT_SERVER_SAMPLING_PERCENT = 10;
         public const bool INTERNAL_EVENTS_DEFAULT_ALWAYS_APPLY_SAMPLING = false;
+
+        public const string KEY_FORCED_USER_CHECK = "preSegmentationResult";
     }
 }

@@ -104,7 +104,7 @@ namespace WingifyFmeSdk.Api
             else
             {
                 // Otherwise, send the event immediately using SendPostApiRequest
-                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress);
+                NetworkUtil.SendPostApiRequest(properties, payload, context.UserAgent, context.IpAddress, null, null, context.Id);
             }
         }
     }

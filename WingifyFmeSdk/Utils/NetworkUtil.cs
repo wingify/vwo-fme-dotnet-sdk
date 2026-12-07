@@ -404,7 +404,7 @@ namespace WingifyFmeSdk.Utils
         /// <param name="payload"></param>
         /// <param name="userAgent"></param>
         /// <param name="ipAddress"></param>
-        public static void SendPostApiRequest(Dictionary<string, string> properties, Dictionary<string, object> payload, string userAgent, string ipAddress, Dictionary<string, object> campaignInfo = null, IFlushInterface flushCallback = null)
+        public static void SendPostApiRequest(Dictionary<string, string> properties, Dictionary<string, object> payload, string userAgent, string ipAddress, Dictionary<string, object> campaignInfo = null, IFlushInterface flushCallback = null, string userId = null)
         {
             try
             {
@@ -520,7 +520,10 @@ namespace WingifyFmeSdk.Utils
                     {
                         Payload = payload,
                         ApiName = apiName,
-                        ExtraDataForMessage = extraDataForMessage
+                        ExtraDataForMessage = extraDataForMessage,
+                        EventName = eventName,
+                        UserId = userId,
+                        AccountId = SettingsManager.GetInstance().AccountId.ToString()
                     }
                 };
 
@@ -639,6 +642,11 @@ namespace WingifyFmeSdk.Utils
         /// <param name="sdkKey">The API key to authenticate the request in the headers.</param>
         public static bool SendPostBatchRequest(List<Dictionary<string, object>> payload, int accountId, string sdkKey, IFlushInterface flushCallback)
         {
+            if (payload == null || payload.Count == 0)
+            {
+                return false;
+            }
+
             try
             {
                 var batchPayload = new Dictionary<string, object>

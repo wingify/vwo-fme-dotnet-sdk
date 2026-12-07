@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using WingifyFmeSdk.Enums;
 using WingifyFmeSdk.Models;
 using WingifyFmeSdk.Models.User;
@@ -26,6 +27,7 @@ using WingifyFmeSdk.Services;
 using WingifyFmeSdk.Packages.DecisionMaker;
 using static WingifyFmeSdk.Utils.CampaignUtil;
 using WingifyFmeSdk.Packages.SegmentationEvaluator.Core;
+using WingifyFmeSdk.Packages.SegmentationEvaluator.Enums;
 using WingifyFmeSdk.Decorators;
 using WingifyFmeSdk.Utils;
 using ConstantsNamespace = WingifyFmeSdk.Constants;
@@ -60,33 +62,56 @@ namespace WingifyFmeSdk.Utils
             string vwoUserId = UUIDUtils.GetUUID(context.Id, settings.AccountId.ToString());
             int campaignId = campaign.Id;
 
-            // Check if the campaign type is AB
-            if (campaign.Type == CampaignTypeEnum.AB.GetValue())
+            // Force lists apply to Testing (AB), Rollout, and Personalize
+            if (IsForceWhitelistingEligible(campaign))
             {
-                // Set _vwoUserId for variation targeting variables
-                context.VariationTargetingVariables["_vwoUserId"] = campaign.IsUserListEnabled ? vwoUserId : context.Id;
+                // Put the right user id into targeting vars for force-list matching
+                context.VariationTargetingVariables["_vwoUserId"] = GetForceMatchUserId(campaign, context.Id, vwoUserId);
                 decision["variationTargetingVariables"] = context.VariationTargetingVariables;
 
-                // Check if the campaign satisfies the whitelisting criteria
+                // Master switch from settings: skip force lists when this is off
                 if (campaign.IsForcedVariationEnabled)
                 {
+                    // Rollout Force Off: hard-exclude this user from the rule
+                    if (IsRolloutCampaign(campaign) && IsUserOnRolloutForceOffList(campaign, context))
+                    {
+                        LoggerService.Log(LogLevelEnum.INFO, "WHITELISTING_FORCED_OFF", new Dictionary<string, string>
+                        {
+                            { "userId", context.Id },
+                            { "ruleType", ForceRuleTypeLabel(campaign) },
+                            { "campaignKey", ForceCampaignKey(campaign) }
+                        });
+
+                        // Stop here — do not fall through to audience or traffic
+                        return new Dictionary<string, object>
+                        {
+                            { "preSegmentationResult", false },
+                            { "whitelistedObject", null }
+                        };
+                    }
+
+                    // Not Force Off — see if this user is on the Force On list
                     var whitelistedVariation = CheckCampaignWhitelisting(campaign, context);
                     if (whitelistedVariation != null)
                     {
+                        // Force On hit: return the variation and skip audience + traffic
                         return new Dictionary<string, object>
                         {
                             { "preSegmentationResult", true },
                             { "whitelistedObject", whitelistedVariation["variation"] }
                         };
                     }
+                    // No force match — continue to normal MEG / pre-seg below
                 }
                 else
                 {
-                    // Log that whitelisting was skipped
+                    // Force is disabled for this campaign, so skip the whitelist check
                     LoggerService.Log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new Dictionary<string, string>
                     {
                         { "userId", context.Id },
-                        { "campaignKey", campaign.RuleKey }
+                        { "ruleType", ForceRuleTypeLabel(campaign) },
+                        { "campaignKey", ForceCampaignKey(campaign) },
+                        { "variation", "" }
                     });
                 }
             }
@@ -303,7 +328,8 @@ namespace WingifyFmeSdk.Utils
             LoggerService.Log(LogLevelEnum.INFO, "WHITELISTING_STATUS", new Dictionary<string, string>
             {
                 { "userId", context.Id },
-                { "campaignKey", campaign.RuleKey },
+                { "ruleType", ForceRuleTypeLabel(campaign) },
+                { "campaignKey", ForceCampaignKey(campaign) },
                 { "status", status.GetStatus() },
                 { "variationString", variationString }
             });
@@ -319,6 +345,13 @@ namespace WingifyFmeSdk.Utils
         /// <returns>A dictionary containing the whitelisted variation and its details if the user meets the whitelisting criteria, otherwise null.</returns>
         private static Dictionary<string, object> EvaluateWhitelisting(Campaign campaign, WingifyContext context)
         {
+            // Rollout / Personalize: force list lives on variations[0].whitelistedSegments
+            if (campaign.Type == CampaignTypeEnum.ROLLOUT.GetValue()
+                || campaign.Type == CampaignTypeEnum.PERSONALIZE.GetValue())
+            {
+                return EvaluateVariationWhitelistedSegments(campaign, context);
+            }
+
             var targetedVariations = new List<Variation>();
 
             // Loop through each variation in the campaign
@@ -330,7 +363,8 @@ namespace WingifyFmeSdk.Utils
                     LoggerService.Log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new Dictionary<string, string>
                     {
                         { "userId", context.Id },
-                        { "campaignKey", campaign.RuleKey },
+                        { "ruleType", ForceRuleTypeLabel(campaign) },
+                        { "campaignKey", ForceCampaignKey(campaign) },
                         { "variation", !string.IsNullOrEmpty(variation.Name) ? $"for variation: {variation.Name}" : "" }
                     });
                     continue;
@@ -373,15 +407,322 @@ namespace WingifyFmeSdk.Utils
 
             if (whitelistedVariation != null)
             {
-                return new Dictionary<string, object>
-                {
-                    { "variation", whitelistedVariation },
-                    { "variationName", whitelistedVariation.Name },
-                    { "variationId", whitelistedVariation.Id }
-                };
+                return WhitelistingResultMap(whitelistedVariation);
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Force On for Rollout / Personalize using <see cref="Variation.WhitelistedSegments"/>.
+        /// Rollout may also include Force Off (<c>not</c>); that is handled upstream as hard-exclude.
+        /// A list that contains only Force Off must not count as a whitelist pass.
+        /// Personalize supports Force On only; any <c>not</c> there is ignored rather than inverted.
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <param name="context">User context (must already have <c>_vwoUserId</c> set).</param>
+        /// <returns>Whitelisted variation map, or null if the user is not forced on.</returns>
+        private static Dictionary<string, object> EvaluateVariationWhitelistedSegments(Campaign campaign, WingifyContext context)
+        {   
+            // Check if the campaign has any variations, if not return null
+            if (campaign.Variations == null || campaign.Variations.Count == 0)
+            {
+                return null;
+            }
+            // Force On list lives on the first (only) variation
+            Variation variation = campaign.Variations[0];
+            Dictionary<string, object> whitelistSegments = variation.WhitelistedSegments;
+            // Check if the variation has any whitelisted segments
+            if (whitelistSegments == null || whitelistSegments.Count == 0)
+            {
+                // If the variation has no whitelisted segments, log that we are skipping the variation and return null
+                LoggerService.Log(LogLevelEnum.INFO, "WHITELISTING_SKIP", new Dictionary<string, string>
+                {
+                    { "userId", context.Id },
+                    { "ruleType", ForceRuleTypeLabel(campaign) },
+                    { "campaignKey", ForceCampaignKey(campaign) },
+                    { "variation", "" }
+                });
+                return null;
+            }
+
+            // Forced OUT is a "not" list (Rollout applies it earlier as a hard exclude).
+            // Evaluating that "not" here would pass every user who is not on the list and skip pre-segmentation.
+            // Keep only the Forced IN clauses for this check.
+            JToken forceOnSegments = ForceOnSegmentsOnly(JToken.FromObject(whitelistSegments));
+            if (!(forceOnSegments is JObject forceOnSegmentObject) || !forceOnSegmentObject.HasValues)
+            {
+                return null;
+            }
+
+            // Match hashed _vwoUserId against whitelistedSegments (Force On - For rollout and personalize)
+            bool isForceOnMatch = SegmentationManager.GetInstance().ValidateSegmentation(
+                forceOnSegments,
+                (Dictionary<string, object>)context.VariationTargetingVariables);
+
+            // Force On miss -> fall through to normal audience + traffic
+            if (!isForceOnMatch)
+            {
+                return null;
+            }
+
+            // If the user is whitelisted, return the whitelisted variation
+            return WhitelistingResultMap(FunctionUtil.CloneObject(variation));
+        }
+
+        /// <summary>
+        /// Drop Forced OUT (<c>not</c>) nodes so a force-off-only list is not treated as Force On.
+        /// Returns null when nothing but Forced OUT remains.
+        /// </summary>
+        /// <param name="segmentNode">Current DSL node.</param>
+        /// <returns>DSL with <c>not</c> nodes removed, or null when empty.</returns>
+        private static JToken ForceOnSegmentsOnly(JToken segmentNode)
+        {
+            // Arrays: strip "not" from each child and keep what remains
+            if (segmentNode is JArray segmentArray)
+            {
+                var retainedForceOnSegments = new JArray();
+                foreach (JToken childSegmentNode in segmentArray)
+                {
+                    JToken forceOnChildSegments = ForceOnSegmentsOnly(childSegmentNode);
+                    if (forceOnChildSegments != null)
+                    {
+                        retainedForceOnSegments.Add(forceOnChildSegments);
+                    }
+                }
+
+                // Empty array means there was nothing left for Force On
+                return retainedForceOnSegments.Count > 0 ? retainedForceOnSegments : null;
+            }
+
+            // Leaf values (strings, numbers, etc.) are kept as-is
+            if (!(segmentNode is JObject segmentObject))
+            {
+                return segmentNode;
+            }
+
+            // Objects: drop "not" keys and recurse into the rest
+            var forceOnSegmentObject = new JObject();
+            foreach (JProperty segmentProperty in segmentObject.Properties())
+            {
+                if (segmentProperty.Name == SegmentOperatorValueEnum.NOT.GetValue())
+                {
+                    continue;
+                }
+
+                JToken forceOnChildSegments = ForceOnSegmentsOnly(segmentProperty.Value);
+                if (forceOnChildSegments != null)
+                {
+                    forceOnSegmentObject[segmentProperty.Name] = forceOnChildSegments;
+                }
+            }
+
+            // Nothing left after removing Forced OUT lists
+            return forceOnSegmentObject.Count > 0 ? forceOnSegmentObject : null;
+        }
+
+        /// <summary>
+        /// Build the standard whitelisting result map from a variation.
+        /// </summary>
+        /// <param name="whitelistedVariation">Variation to wrap, or null.</param>
+        /// <returns>Map with variation / variationName / variationId, or null.</returns>
+        private static Dictionary<string, object> WhitelistingResultMap(Variation whitelistedVariation)
+        {
+            if (whitelistedVariation == null)
+            {
+                return null;
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "variation", whitelistedVariation },
+                { "variationName", whitelistedVariation.Name },
+                { "variationId", whitelistedVariation.Id }
+            };
+        }
+
+        /// <summary>
+        /// Whether this campaign type supports force/whitelisting evaluation.
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <returns>True for AB, Rollout, or Personalize.</returns>
+        private static bool IsForceWhitelistingEligible(Campaign campaign)
+        {
+            return campaign.Type == CampaignTypeEnum.AB.GetValue()
+                || campaign.Type == CampaignTypeEnum.ROLLOUT.GetValue()
+                || campaign.Type == CampaignTypeEnum.PERSONALIZE.GetValue();
+        }
+
+        /// <summary>
+        /// User id compared against force lists in variation targeting variables.
+        /// Rollout / Personalize always use the hashed UUID; Testing uses the hashed id only when <see cref="Campaign.IsUserListEnabled"/>.
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <param name="userId">Raw user id from context.</param>
+        /// <param name="vwoUserId">Precomputed <see cref="UUIDUtils.GetUUID"/> hash.</param>
+        /// <returns>Id to put into <c>_vwoUserId</c>.</returns>
+        private static string GetForceMatchUserId(Campaign campaign, string userId, string vwoUserId)
+        {
+            // Rollout / Personalize force lists always store hashed UUIDs
+            if (campaign.Type == CampaignTypeEnum.ROLLOUT.GetValue()
+                || campaign.Type == CampaignTypeEnum.PERSONALIZE.GetValue())
+            {
+                return vwoUserId;
+            }
+
+            // Testing (AB): use hash only when the user-list flag is on
+            return campaign.IsUserListEnabled ? vwoUserId : userId;
+        }
+
+        /// <summary>
+        /// Whether this campaign is a Rollout rule.
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <returns>True for FLAG_ROLLOUT.</returns>
+        private static bool IsRolloutCampaign(Campaign campaign)
+        {
+            return campaign.Type == CampaignTypeEnum.ROLLOUT.GetValue();
+        }
+
+        /// <summary>
+        /// Rollout-only: true when the user is on the Forced OUT list in <c>whitelistedSegments</c>.
+        /// Personalize has Forced IN only (no <c>not</c> / Forced OUT list).
+        /// </summary>
+        /// <param name="campaign">Rollout campaign.</param>
+        /// <param name="context">User context (must already have <c>_vwoUserId</c> set).</param>
+        /// <returns>True if this user must be hard-excluded from the rollout rule.</returns>
+        private static bool IsUserOnRolloutForceOffList(Campaign campaign, WingifyContext context)
+        {
+            // Check if the campaign is a rollout campaign, if not return false
+            if (!IsRolloutCampaign(campaign))
+            {
+                return false;
+            }
+
+            // Check if the campaign has any variations, if not return false
+            if (campaign.Variations == null || campaign.Variations.Count == 0)
+            {
+                return false;
+            }
+
+            // Check if the variation has any whitelisted segments, if not return false
+            Dictionary<string, object> rolloutForceSegments = campaign.Variations[0].WhitelistedSegments;
+            if (rolloutForceSegments == null || rolloutForceSegments.Count == 0)
+            {
+                return false;
+            }
+
+            // Pull out every "not" block — that is the Forced OUT user list
+            var rolloutForceOffOperands = new List<JToken>();
+            CollectRolloutForceOffNotOperands(JToken.FromObject(rolloutForceSegments), rolloutForceOffOperands);
+            if (rolloutForceOffOperands.Count == 0)
+            {
+                return false;
+            }
+
+            // Match current user against each Forced OUT list
+            var targetingVariables = (Dictionary<string, object>)context.VariationTargetingVariables;
+            foreach (JToken rolloutForceOffOperand in rolloutForceOffOperands)
+            {
+                // Skip non-object operands (same as Node isObject guard)
+                if (!(rolloutForceOffOperand is JObject))
+                {
+                    continue;
+                }
+
+                if (SegmentationManager.GetInstance().ValidateSegmentation(rolloutForceOffOperand, targetingVariables))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Collects every value under a <c>not</c> key in Rollout force-list DSL (Forced OUT lists only).
+        /// </summary>
+        /// <param name="segmentNode">Current DSL node.</param>
+        /// <param name="forceOffOperands">Accumulator for <c>not</c> operand values.</param>
+        private static void CollectRolloutForceOffNotOperands(JToken segmentNode, List<JToken> forceOffOperands)
+        {
+            // Walk object keys and pick up any "not" Forced OUT blocks
+            if (segmentNode is JObject segmentObject)
+            {
+                foreach (JProperty segmentProperty in segmentObject.Properties())
+                {
+                    // Found a Forced OUT list — keep its inner operand
+                    if (segmentProperty.Name == SegmentOperatorValueEnum.NOT.GetValue())
+                    {
+                        forceOffOperands.Add(segmentProperty.Value);
+                    }
+
+                    // Keep searching nested objects/arrays for more "not" blocks
+                    CollectRolloutForceOffNotOperands(segmentProperty.Value, forceOffOperands);
+                }
+            }
+            else if (segmentNode is JArray segmentArray)
+            {
+                // Each array item may itself contain a "not"
+                foreach (JToken childSegmentNode in segmentArray)
+                {
+                    CollectRolloutForceOffNotOperands(childSegmentNode, forceOffOperands);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Log label for force/whitelist messages (parity with Testing "experiment").
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <returns>Rule type label used in WHITELISTING_* messages.</returns>
+        private static string ForceRuleTypeLabel(Campaign campaign)
+        {
+            // Used in WHITELISTING_* log messages as the rule type prefix
+            if (campaign.Type == CampaignTypeEnum.ROLLOUT.GetValue())
+            {
+                return "rollout";
+            }
+
+            if (campaign.Type == CampaignTypeEnum.PERSONALIZE.GetValue())
+            {
+                return "personalize";
+            }
+
+            // Testing (AB) keeps the older "experiment" label
+            return "experiment";
+        }
+
+        /// <summary>
+        /// Campaign key used in force/whitelist log messages.
+        /// </summary>
+        /// <param name="campaign">Campaign being evaluated.</param>
+        /// <returns>Campaign key string for logs.</returns>
+        private static string ForceCampaignKey(Campaign campaign)
+        {
+            // Testing (AB) logs the campaign key as-is
+            if (campaign.Type == CampaignTypeEnum.AB.GetValue())
+            {
+                return campaign.Key;
+            }
+
+            string campaignName = campaign.Name ?? string.Empty;
+            string ruleKey = campaign.RuleKey ?? string.Empty;
+
+            // Rollout / Personalize: prefer "name_ruleKey" when both exist
+            if (!string.IsNullOrEmpty(campaignName) && !string.IsNullOrEmpty(ruleKey))
+            {
+                return $"{campaignName}_{ruleKey}";
+            }
+
+            // Fall back to campaign key if name/ruleKey are incomplete
+            if (!string.IsNullOrEmpty(campaign.Key))
+            {
+                return campaign.Key;
+            }
+
+            // Last resort: whichever of ruleKey or name is available
+            return !string.IsNullOrEmpty(ruleKey) ? ruleKey : campaignName;
         }
     }
 }

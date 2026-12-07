@@ -93,7 +93,6 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
         public ResponseModel GET(RequestModel requestModel)
         {
             string endpoint = "";
-            string previousError = "";
 
             // use retryConfig data from requestModel
             var retryConfig = NetworkManager.GetInstance().GetRetryConfig();

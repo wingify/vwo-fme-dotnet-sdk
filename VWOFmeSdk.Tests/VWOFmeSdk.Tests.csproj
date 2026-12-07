@@ -20,6 +20,13 @@
     <EmbeddedResource Include="Resources\SETTINGS_WITH_EXTRA_KEYS_AT_ROOT_LEVEL.json" />
     <EmbeddedResource Include="Resources\SETTINGS_WITH_EXTRA_KEYS_INSIDE_OBJECTS.json" />
     <EmbeddedResource Include="Resources\CUSTOM_BUCKETING_SEED_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\ROLLOUT_FORCE_USERS_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\ROLLOUT_FORCE_OFF_HARD_EXCLUDE_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\ROLLOUT_FORCE_DISABLED_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\ROLLOUT_AND_PERSONALIZE_FORCE_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\ROLLOUT_0_PERSONALIZE_FORCE_ONLY_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\PERSONALIZE_FORCE_USERS_SETTINGS.json" />
+    <EmbeddedResource Include="Resources\MULTI_ROLLOUT_FORCE_SECOND_SETTINGS.json" />
 </ItemGroup>
 
 

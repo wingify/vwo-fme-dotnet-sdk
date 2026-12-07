@@ -16,5 +16,7 @@
   "HOLDOUT_SHOULD_NOT_EXCLUDE_USER": "User {userId} is NOT part of Holdout {holdoutGroupName} for feature {featureKey}.",
   "PART_OF_HOLDOUT_IN_MEG": "MEG: User id {userId} is part of holdout: {holdoutId} for feature: {featureKey}.",
   "HOLDOUT_SKIP_EVALUATION": "SKIP holdout reevaluation for holdout ID: {holdoutId} because {reason}",
-  "IMPRESSION_FOR_USAGE_TRACKING": "Impression built for vwo_feTrackUsage({brandName} standard event for usage tracking call) event having Account ID:{accountId}, and user ID:{userId}"
+  "IMPRESSION_FOR_USAGE_TRACKING": "Impression built for vwo_feTrackUsage({brandName} standard event for usage tracking call) event having Account ID:{accountId}, and user ID:{userId}",
+  "NETWORK_CALL_SUCCESS": "Impression successfully sent for {eventName} event for Account ID:{accountId}, and user ID:{userId}",
+  "BATCH_IMPRESSION_SUCCESS": "Batch impression sent successfully for {eventCount} events for Account ID:{accountId}"
 }

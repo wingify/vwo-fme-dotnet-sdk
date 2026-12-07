@@ -32,6 +32,7 @@ namespace WingifyFmeSdk.Models
         private List<Variable> variables = new List<Variable>();
         private List<Variation> variations = new List<Variation>();
         private Dictionary<string, object> segments = new Dictionary<string, object>();
+        private Dictionary<string, object> whitelistedSegments;
         private string ruleKey;
         private string type;
         private string salt;
@@ -88,6 +89,12 @@ namespace WingifyFmeSdk.Models
         {
             get { return segments; }
             set { segments = value; }
+        }
+
+        public Dictionary<string, object> WhitelistedSegments
+        {
+            get { return whitelistedSegments; }
+            set { whitelistedSegments = value; }
         }
 
         public string RuleKey

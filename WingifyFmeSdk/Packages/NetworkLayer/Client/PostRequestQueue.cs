@@ -117,6 +117,9 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
         public Dictionary<string, object> Payload { get; set; }
         public string ApiName { get; set; }
         public string ExtraDataForMessage { get; set; }
+        public string EventName { get; set; }
+        public string UserId { get; set; }
+        public string AccountId { get; set; }
     }
 
     /// <summary>
@@ -178,7 +181,7 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
                         }
 
                         // if network call failed, re enqueue the data
-                        if (response.GetStatusCode() < ConstantsNamespace.Constants.HTTP_SUCCESS_MIN || response.GetStatusCode() >= ConstantsNamespace.Constants.HTTP_SUCCESS_UPPER_BOUND)
+                        if (response != null && (response.GetStatusCode() < ConstantsNamespace.Constants.HTTP_SUCCESS_MIN || response.GetStatusCode() >= ConstantsNamespace.Constants.HTTP_SUCCESS_UPPER_BOUND))
                         {
                             bool reEnqueue = PostRequestChannel.Channel.Writer.TryWrite(queuedRequest);
                             if(reEnqueue)
@@ -204,6 +207,46 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
         }
 
         /// <summary>
+        /// Returns true when the queued POST targets the batch-events endpoint (e.g. holdout impressions with batching disabled).
+        /// </summary>
+        /// <param name="request">The request being processed by the background worker.</param>
+        private static bool IsBatchEventsRequest(RequestModel request)
+        {
+            // batch-events path is used for multi-event POSTs when SDK batching is off
+            var path = request?.GetOptions()?["path"]?.ToString();
+            return !string.IsNullOrEmpty(path) &&
+                   path.IndexOf("batch-events", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>
+        /// Logs a DEBUG confirmation after a successful batch impression POST (parity with Java BATCH_IMPRESSION_SUCCESS).
+        /// </summary>
+        /// <param name="request">The batch request whose body contains the "ev" event array.</param>
+        private static void LogBatchImpressionSuccess(RequestModel request)
+        {
+            try
+            {
+                var body = request.GetBody();
+                var eventCount = 0;
+                // Count events in the batch payload for the success log message
+                if (body != null && body.TryGetValue("ev", out var eventsObj) && eventsObj is System.Collections.IList eventsList)
+                {
+                    eventCount = eventsList.Count;
+                }
+
+                LoggerService.Log(LogLevelEnum.DEBUG, "BATCH_IMPRESSION_SUCCESS", new Dictionary<string, string>
+                {
+                    { "eventCount", eventCount.ToString() },
+                    { "accountId", SettingsManager.GetInstance().AccountId.ToString() }
+                });
+            }
+            catch
+            {
+                // Swallow logging errors so queue processing is never interrupted
+            }
+        }
+
+        /// <summary>
         /// Handles the response after PostAsync completes.
         /// Sends debug events on failure and applies panic / force-refresh control from the response body.
         /// </summary>
@@ -214,8 +257,23 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
         {
             try
             {
-                // Handle response after PostAsync completes
-                if (response != null && response.GetTotalAttempts() > 0)
+                // Log delivery confirmation for user-facing events (getFlag, track, setAttribute) — parity with Java NETWORK_CALL_SUCCESS
+                if (response != null &&
+                    responseDataForDebugging != null &&
+                    response.GetStatusCode() >= ConstantsNamespace.Constants.HTTP_SUCCESS_MIN &&
+                    response.GetStatusCode() <= ConstantsNamespace.Constants.HTTP_SUCCESS_MAX &&
+                    !string.IsNullOrEmpty(responseDataForDebugging.ApiName))
+                {
+                    LoggerService.Log(LogLevelEnum.DEBUG, "NETWORK_CALL_SUCCESS", new Dictionary<string, string>
+                    {
+                        { "eventName", responseDataForDebugging.EventName ?? request.GetEventName() ?? string.Empty },
+                        { "accountId", responseDataForDebugging.AccountId ?? SettingsManager.GetInstance().AccountId.ToString() },
+                        { "userId", responseDataForDebugging.UserId ?? string.Empty }
+                    });
+                }
+
+                // Handle response after PostAsync completes (requires debug context — not set for batch / internal SDK events)
+                if (response != null && responseDataForDebugging != null && response.GetTotalAttempts() > 0)
                 {
                     var debugEventProps = NetworkUtil.CreateNetworkAndRetryDebugEvent(
                         response,
@@ -278,8 +336,18 @@ namespace WingifyFmeSdk.Packages.NetworkLayer.Client
                         }
                     }
                 }
-                if (shouldApplyControl)
+                if (shouldApplyControl && response != null)
                     NetworkUtil.ApplyDaCdnControlFromNetworkResponse(responseDict, response.GetStatusCode());
+
+                // Batch POSTs (and other internal traffic) omit ResponseDataForDebugging — log success here
+                if (responseDataForDebugging == null &&
+                    response != null &&
+                    response.GetStatusCode() >= ConstantsNamespace.Constants.HTTP_SUCCESS_MIN &&
+                    response.GetStatusCode() <= ConstantsNamespace.Constants.HTTP_SUCCESS_MAX &&
+                    IsBatchEventsRequest(request))
+                {
+                    LogBatchImpressionSuccess(request);
+                }
             }
             catch (Exception ex)
             {

@@ -67,18 +67,18 @@ namespace WingifyFmeSdk.Utils
                 );
 
                 bool preSegmentationResult = (bool)checkResult["preSegmentationResult"];
-                var whitelistedObject = (Variation)checkResult["whitelistedObject"];
+                var whitelistedVariation = (Variation)checkResult["whitelistedObject"];
 
-                if (preSegmentationResult && whitelistedObject != null && whitelistedObject.Id != null)
+                if (preSegmentationResult && whitelistedVariation != null && whitelistedVariation.Id != null)
                 {
                     decision["experimentId"] = campaign.Id;
                     decision["experimentKey"] = campaign.Key;
-                    decision["experimentVariationId"] = whitelistedObject.Id;
+                    decision["experimentVariationId"] = whitelistedVariation.Id;
 
                     ImpressionUtil.CreateAndSendImpressionForVariationShown(
                         settings,
                         campaign.Id,
-                        whitelistedObject.Id,
+                        whitelistedVariation.Id,
                         context,
                         feature.Key
                     );
@@ -87,14 +87,21 @@ namespace WingifyFmeSdk.Utils
                 return new Dictionary<string, object>
                 {
                     { "preSegmentationResult", preSegmentationResult },
-                    { "whitelistedObject", whitelistedObject },
+                    { "whitelistedObject", whitelistedVariation },
                     { "updatedDecision", decision }
                 };
             }
             catch (Exception exception)
             {
                 LogManager.GetInstance().ErrorLog("ERROR_EVALUATING_RULE", new Dictionary<string, string> { { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.GET_FLAG.GetValue() } });
-                return new Dictionary<string, object>();
+
+                // Safe defaults so GetFlag can keep going without KeyNotFoundException
+                return new Dictionary<string, object>
+                {
+                    { "preSegmentationResult", false },
+                    { "whitelistedObject", null },
+                    { "updatedDecision", decision }
+                };
             }
         }
     }
