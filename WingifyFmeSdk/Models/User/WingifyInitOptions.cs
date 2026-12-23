@@ -16,8 +16,10 @@
  */
 #pragma warning restore 1587
 
+using System;
 using System.Collections.Generic;
 using WingifyFmeSdk.Interfaces.Integration;
+using WingifyFmeSdk.Models;
 using WingifyFmeSdk.Interfaces.Networking;
 using WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators;
 using WingifyFmeSdk.Packages.Storage;
@@ -46,6 +48,17 @@ namespace WingifyFmeSdk.Models.User
         private int? maxRequestQueueCapacity;
         private string proxyUrl = "";
         private bool isAliasingEnabled = false;
+        private Action<SdkStatus> onStatus;
+
+        /// <summary>
+        /// Callback for init, panic, and shutdown status updates. Each update is a <see cref="SdkStatus"/> snapshot.
+        /// Shutdown reports through this same callback.
+        /// </summary>
+        public Action<SdkStatus> OnStatus
+        {
+            get { return onStatus; }
+            set { onStatus = value; }
+        }
 
         public Dictionary<string, object> RetryConfig
         {

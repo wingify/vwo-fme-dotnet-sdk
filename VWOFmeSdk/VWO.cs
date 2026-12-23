@@ -26,6 +26,7 @@ using WingifyFmeSdk.Packages.Logger.Enums;
 using WingifyFmeSdk.Packages.Logger.Core;
 using WingifyFmeSdk.Enums;
 using WingifyFmeSdk.Services;
+using WingifyFmeSdk.Models;
 
 namespace VWOFmeSdk
 {
@@ -57,19 +58,23 @@ namespace VWOFmeSdk
                 .InitPolling()
                 .InitUsageStats();
 
-            string settings;
-            if (!string.IsNullOrEmpty(options.Settings))
+            string settings = null;
+            // Missing credentials cannot fetch settings. Keep a failed client instead of returning null.
+            if (HasRequiredCredentials(options))
             {
-                settings = options.Settings;
-                vwoBuilder.SetSettings(settings);
-            }
-            else if (vwoBuilder.settingsSetManually)
-            {
-                settings = vwoBuilder.GetOriginalSettings();
-            }
-            else
-            {
-                settings = vwoBuilder.GetSettings(false);
+                if (!string.IsNullOrEmpty(options.Settings))
+                {
+                    settings = options.Settings;
+                    vwoBuilder.SetSettings(settings);
+                }
+                else if (vwoBuilder.settingsSetManually)
+                {
+                    settings = vwoBuilder.GetOriginalSettings();
+                }
+                else
+                {
+                    settings = vwoBuilder.GetSettings(false);
+                }
             }
 
             VWO vwoInstance = new VWO(settings, options, vwoBuilder);
@@ -84,90 +89,131 @@ namespace VWOFmeSdk
             return instance;
         }
 
+        /// <summary>
+        /// Starts the SDK and returns the client.
+        /// If you pass <c>OnStatus</c>, it is called for init, panic, and shutdown updates.
+        /// Missing <c>SdkKey</c> or <c>AccountId</c>, or settings that cannot be used, still returns the client with <see cref="WingifyFmeSdk.Enums.SdkStatusCodeEnum.SDK_INIT_FAILED"/>.
+        /// </summary>
+        /// <param name="options">Init options, including credentials and the optional <c>OnStatus</c> callback.</param>
+        /// <returns>The client. Returns <c>null</c> when <paramref name="options"/> is null, or when aliasing is on and the gateway URL is missing.</returns>
         public static VWO Init(VWOInitOptions options)
         {
             // Set flag before initializing Wingify core
             BrandContext.SetIsViaVwo(true);
             
             var initStartTime = DateTime.UtcNow;
-            
-            if (options == null || string.IsNullOrEmpty(options.SdkKey))
+
+            // Tell the caller init has started, even if credentials are missing.
+            SdkLifecycleCoordinator.NotifyInitializing(options);
+
+            VWO client = null;
+            try
             {
-                string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("SDK key is required to initialize VWO. Please provide the sdkKey in the options.", null);
-                Console.Error.WriteLine(message);
-                return null;
-            }
-
-            if (options == null || options.AccountId == null || string.IsNullOrEmpty(options.AccountId.ToString()))
-            {    
-                string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("Account ID is required to initialize VWO. Please provide the accountId in the options.", null);
-                Console.Error.WriteLine(message);
-                return null;
-            }
-
-            if (options.IsAliasingEnabled && (options.GatewayService == null || string.IsNullOrEmpty(options.GatewayService["url"].ToString())))
-            {
-                string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("Please provide the gatewayService URL in the options if aliasing is enabled", null);
-                Console.Error.WriteLine(message);
-                return null;
-            }
-
-            instance = SetInstance(options);
-
-            var initEndTime = DateTime.UtcNow;
-            var sdkInitTime = (int)(initEndTime - initStartTime).TotalMilliseconds;
-
-            bool wasInitialized = false;
-            var originalSettingsString = vwoBuilder.GetOriginalSettings();
-            if (!string.IsNullOrEmpty(originalSettingsString))
-            {
-                var originalSettings = JsonConvert.DeserializeObject<Dictionary<string, object>>(originalSettingsString);
-                if (originalSettings.ContainsKey("sdkMetaInfo") && originalSettings["sdkMetaInfo"] != null)
+                if (options is null)
                 {
-                    var sdkMetaInfo = JsonConvert.DeserializeObject<Dictionary<string, object>>(originalSettings["sdkMetaInfo"].ToString());
-                    wasInitialized = sdkMetaInfo.ContainsKey("wasInitializedEarlier") ? (bool)sdkMetaInfo["wasInitializedEarlier"] : false;
+                    SdkLifecycleCoordinator.NotifyInitFailed(options);
+                    return null;
+                }
+
+                // Log the missing credential, then keep going so we can still return a failed client.
+                if (string.IsNullOrEmpty(options.SdkKey))
+                {
+                    string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("SDK key is required to initialize VWO. Please provide the sdkKey in the options.", null);
+                    Console.Error.WriteLine(message);
+                }
+                else if (options.AccountId is null || string.IsNullOrEmpty(options.AccountId.ToString()))
+                {
+                    string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("Account ID is required to initialize VWO. Please provide the accountId in the options.", null);
+                    Console.Error.WriteLine(message);
+                }
+
+                // Aliasing without a gateway still fails closed and returns null.
+                if (HasRequiredCredentials(options) && options.IsAliasingEnabled && (options.GatewayService is null || string.IsNullOrEmpty(options.GatewayService["url"].ToString())))
+                {
+                    string message = WingifyFmeSdk.Utils.LogMessageUtil.BuildMessage("Please provide the gatewayService URL in the options if aliasing is enabled", null);
+                    Console.Error.WriteLine(message);
+                    SdkLifecycleCoordinator.NotifyInitFailed(options);
+                    return null;
+                }
+
+                client = SetInstance(options);
+                instance = client;
+
+                // Failed settings or missing credentials: stop background work, keep the client, and report SDK_INIT_FAILED.
+                if (!SdkLifecycleCoordinator.IsClientInitialized(client))
+                {
+                    SdkLifecycleCoordinator.TerminateFailedInit(options, client);
+                    return client;
+                }
+
+                var initEndTime = DateTime.UtcNow;
+                var sdkInitTime = (int)(initEndTime - initStartTime).TotalMilliseconds;
+
+                bool wasInitialized = false;
+                var originalSettingsString = vwoBuilder.GetOriginalSettings();
+                if (!string.IsNullOrEmpty(originalSettingsString))
+                {
+                    var originalSettings = JsonConvert.DeserializeObject<Dictionary<string, object>>(originalSettingsString);
+                    if (originalSettings.ContainsKey("sdkMetaInfo") && originalSettings["sdkMetaInfo"] != null)
+                    {
+                        var sdkMetaInfo = JsonConvert.DeserializeObject<Dictionary<string, object>>(originalSettings["sdkMetaInfo"].ToString());
+                        wasInitialized = sdkMetaInfo.ContainsKey("wasInitializedEarlier") ? (bool)sdkMetaInfo["wasInitializedEarlier"] : false;
+                    }
+                    else
+                    {
+                        wasInitialized = false;
+                    }
                 }
                 else
                 {
                     wasInitialized = false;
                 }
-            }
-            else
-            {
-                wasInitialized = false;
-            }
 
-            var settingsManager = vwoBuilder.GetSettingsManager();
-            if (!wasInitialized && settingsManager != null && settingsManager.IsSettingsValid)
-            {
-                // Skip SDK init telemetry when panic mode is on at first init.
-                if (instance.IsPanicModeActivated())
+                var settingsManager = vwoBuilder.GetSettingsManager();
+                if (!wasInitialized && settingsManager != null && settingsManager.IsSettingsValid)
                 {
-                    LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
-                        new Dictionary<string, string> { { "apiName", EventEnum.SDK_INIT_EVENT.GetValue() } });
+                    // Skip SDK init telemetry when panic mode is on at first init.
+                    if (client.IsPanicModeActivated())
+                    {
+                        LoggerService.Log(LogLevelEnum.INFO, "API_BLOCKED_BY_PANIC_MODE",
+                            new Dictionary<string, string> { { "apiName", EventEnum.SDK_INIT_EVENT.GetValue() } });
+                    }
+                    else
+                    {
+                        WingifyFmeSdk.Utils.EventUtil.SendSdkInitEvent();
+                    }
                 }
-                else
+
+                var internalEventsThrottleService = InternalEventsThrottleService.Default;
+                var settingsDocument = InternalEventsSamplingUtil.ParseSettingsDocument(originalSettingsString);
+                long? usageStatsAccountId = InternalEventsSamplingUtil.GetUsageStatsAccountId(settingsDocument);
+                if (usageStatsAccountId.HasValue
+                    && internalEventsThrottleService.ShouldSendUsageStatsEvent(settingsDocument)
+                    && !client.IsPanicModeActivated())
                 {
-                    WingifyFmeSdk.Utils.EventUtil.SendSdkInitEvent();
+                    int? settingsFetchTime = settingsManager != null ? settingsManager.SettingsFetchTime : (int?)null;
+                    WingifyFmeSdk.Utils.EventUtil.SendSDKUsageStatsEvent(
+                        (int)usageStatsAccountId.Value,
+                        settingsFetchTime,
+                        sdkInitTime,
+                        options);
                 }
-            }
 
-            var internalEventsThrottleService = InternalEventsThrottleService.Default;
-            var settingsDocument = InternalEventsSamplingUtil.ParseSettingsDocument(originalSettingsString);
-            long? usageStatsAccountId = InternalEventsSamplingUtil.GetUsageStatsAccountId(settingsDocument);
-            if (usageStatsAccountId.HasValue
-                && internalEventsThrottleService.ShouldSendUsageStatsEvent(settingsDocument)
-                && !instance.IsPanicModeActivated())
+                // Panic already sent SDK_TURNED_OFF. Otherwise this sends SDK_INITIALIZED or SDK_INIT_FAILED.
+                SdkLifecycleCoordinator.NotifyInitCompleted(options, client);
+                return client;
+            }
+            catch (Exception)
             {
-                int? settingsFetchTime = settingsManager != null ? settingsManager.SettingsFetchTime : (int?)null;
-                WingifyFmeSdk.Utils.EventUtil.SendSDKUsageStatsEvent(
-                    (int)usageStatsAccountId.Value,
-                    settingsFetchTime,
-                    sdkInitTime,
-                    options);
-            }
+                // Setup already finished: keep the resolved lifecycle instead of remapping it to INIT_FAILED.
+                if (client != null && SdkLifecycleCoordinator.IsClientInitialized(client))
+                {
+                    return client;
+                }
 
-            return instance;
+                SdkLifecycleCoordinator.NotifyInitFailed(options);
+                return client;
+            }
         }
 
         /// <summary>
@@ -181,6 +227,19 @@ namespace VWOFmeSdk
         public static string GetUUID(string userId, string accountId)
         {
             return UUIDUtils.GetUUID(userId, accountId);
+        }
+
+        /// <summary>
+        /// Checks whether init has the credentials needed to fetch settings.
+        /// </summary>
+        /// <param name="options">Init options from the caller. Can be null.</param>
+        /// <returns><c>true</c> when both <c>SdkKey</c> and <c>AccountId</c> are present.</returns>
+        private static bool HasRequiredCredentials(VWOInitOptions options)
+        {
+            return options != null
+                && !string.IsNullOrEmpty(options.SdkKey)
+                && options.AccountId != null
+                && !string.IsNullOrEmpty(options.AccountId.ToString());
         }
     }
 }

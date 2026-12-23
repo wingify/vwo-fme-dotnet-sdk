@@ -323,10 +323,16 @@ namespace WingifyFmeSdk
 
         /// <summary>
         /// Initializes batching based on options.
+        /// Skips setup when first initialization already failed so a failed client does not start a batch timer.
         /// </summary>
         /// <returns>The instance of this builder.</returns>
         public WingifyBuilder InitBatching()
         {
+            if (!SdkLifecycleCoordinator.IsClientInitialized(this.vwoClient))
+            {
+                return this;
+            }
+
             // Check if gateway service is provided and skip SDK batching if so
             if (SettingsManager.GetInstance().isGatewayServiceProvided)
             {

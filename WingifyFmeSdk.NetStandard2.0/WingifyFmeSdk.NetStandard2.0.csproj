@@ -6,7 +6,7 @@
     <AssemblyName>WingifyFmeSdk</AssemblyName>
     <TargetFrameworks>netstandard2.0;net6.0</TargetFrameworks>
     <PackageId>Wingify.FME.Sdk</PackageId>
-    <Version>1.85.0</Version>
+    <Version>1.90.0</Version>
     <Authors>VWO devs</Authors>
     <Company>Wingify</Company>
     <Product>VWO</Product>
@@ -24,8 +24,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="VWOFmeSdk" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Enums -->
     <Compile Include="..\WingifyFmeSdk\Enums\ApiEnum.cs" Link="Enums\ApiEnum.cs" />
+    <Compile Include="..\WingifyFmeSdk\Enums\SdkStatusCodeEnum.cs" Link="Enums\SdkStatusCodeEnum.cs" />
     <Compile Include="..\WingifyFmeSdk\Enums\CampaignTypeEnum.cs" Link="Enums\CampaignTypeEnum.cs" />
     <Compile Include="..\WingifyFmeSdk\Enums\EventEnum.cs" Link="Enums\EventEnum.cs" />
     <Compile Include="..\WingifyFmeSdk\Enums\HeadersEnum.cs" Link="Enums\HeadersEnum.cs" />
@@ -86,6 +91,7 @@
     <Compile Include="..\WingifyFmeSdk\Models\Request\Props.cs" Link="Models\Request\Props.cs" />
     <Compile Include="..\WingifyFmeSdk\Models\Schemas\SettingsSchema.cs" Link="Models\Schemas\SettingsSchema.cs" />
     <Compile Include="..\WingifyFmeSdk\Models\BatchEventData.cs" Link="Models\BatchEventData.cs" />
+    <Compile Include="..\WingifyFmeSdk\Models\SdkStatus.cs" Link="Models\SdkStatus.cs" />
 
     <!-- Packages -->
     <Compile Include="..\WingifyFmeSdk\Packages\DecisionMaker\DecisionMaker.cs" Link="Packages\DecisionMaker\DecisionMaker.cs" />

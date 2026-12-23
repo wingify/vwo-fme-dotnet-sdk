@@ -74,17 +74,30 @@ namespace WingifyFmeSdk.Services
         private bool _isForcedSettingsRefreshInProgress;
         private bool _isPanicClearConfirmationInProgress;
         private Action _onPanicActivated;
+        private Action<bool> _onPanicChanged;
         private readonly object _lock = new object();
 
         /// <summary>
         /// Registers the callback fired only on an off → on panic latch (e.g. discard queue).
         /// </summary>
-        /// <param name="handler">Discard-queue hook, or <c>null</c> to clear it.</param>
+        /// <param name="onPanicActivated">Discard-queue hook, or <c>null</c> to clear it.</param>
         /// <returns>void</returns>
-        public void SetOnPanicActivated(Action handler)
+        public void SetOnPanicActivated(Action onPanicActivated)
         {
             // Only the off→on edge should discard queued events (TTS-3132).
-            _onPanicActivated = handler;
+            _onPanicActivated = onPanicActivated;
+        }
+
+        /// <summary>
+        /// Registers the callback fired when panic latch changes (on or off).
+        /// </summary>
+        /// <param name="onPanicChanged">Status notifier hook, or <c>null</c> to clear it.</param>
+        public void SetOnPanicChanged(Action<bool> onPanicChanged)
+        {
+            lock (_lock)
+            {
+                _onPanicChanged = onPanicChanged;
+            }
         }
 
         /// <summary>
@@ -184,7 +197,7 @@ namespace WingifyFmeSdk.Services
                 {
                     if (wasPanicActive)
                     {
-                        _isPanicModeActive = false;
+                        SetPanicLatch(false);
                         result.ShouldTriggerForceRefresh = true;
                         result.IsRefreshFromPanicClear = true;
                         LogInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null);
@@ -200,7 +213,7 @@ namespace WingifyFmeSdk.Services
                 bool isStandardCollectResponse = data.ContainsKey("d") || data.ContainsKey("ev");
                 if (isStandardCollectResponse && !hasPanicProp && !hasRefreshProp)
                 {
-                    _isPanicModeActive = false;
+                    SetPanicLatch(false);
                     if (wasPanicActive)
                     {
                         result.ShouldTriggerForceRefresh = true;
@@ -333,7 +346,7 @@ namespace WingifyFmeSdk.Services
                     result.NeedsCollectPingConfirmation = true;
                     return;
                 }
-                _isPanicModeActive = false;
+                SetPanicLatch(false);
                 return;
             }
 
@@ -344,7 +357,7 @@ namespace WingifyFmeSdk.Services
                 if (IsStaleControlTimestamp(panicTs, _lastPanicTimestamp))
                     return;
 
-                _isPanicModeActive = true;
+                SetPanicLatch(true);
                 if (wasPanicActive && _lastPanicTimestamp != panicTs)
                 {
                     LogInfo("PANIC_MODE_TIMESTAMP_UPDATED",
@@ -366,7 +379,7 @@ namespace WingifyFmeSdk.Services
             }
             else
             {
-                _isPanicModeActive = false;
+                SetPanicLatch(false);
             }
         }
 
@@ -415,7 +428,7 @@ namespace WingifyFmeSdk.Services
             if (!hasPanicProp)
             {
                 // No panicMode key → authoritative OFF from the network response.
-                _isPanicModeActive = false;
+                SetPanicLatch(false);
                 if (wasPanicActive)
                     LogInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null);
                 return;
@@ -427,7 +440,7 @@ namespace WingifyFmeSdk.Services
                 if (IsStaleControlTimestamp(panicTs, _lastPanicTimestamp))
                     return;
 
-                _isPanicModeActive = true;
+                SetPanicLatch(true);
                 // Already ON with a newer token — update the timestamp log only.
                 if (wasPanicActive)
                 {
@@ -445,7 +458,7 @@ namespace WingifyFmeSdk.Services
             else
             {
                 // Key present but empty/invalid — treat as OFF.
-                _isPanicModeActive = false;
+                SetPanicLatch(false);
                 if (wasPanicActive)
                     LogInfo("PANIC_MODE_CLEARED_VIA_RESPONSE", null);
             }
@@ -622,6 +635,22 @@ namespace WingifyFmeSdk.Services
             // Already ON, or somehow still OFF — nothing to notify.
             if (wasPanicModeActive || !_isPanicModeActive) return;
             _onPanicActivated?.Invoke();
+        }
+
+        /// <summary>
+        /// Updates the panic latch and notifies <see cref="SetOnPanicChanged"/> when the value changes.
+        /// Caller must hold <see cref="_lock"/>.
+        /// </summary>
+        /// <param name="isPanicModeActive">Whether panic mode should be latched on.</param>
+        private void SetPanicLatch(bool isPanicModeActive)
+        {
+            if (_isPanicModeActive == isPanicModeActive)
+            {
+                return;
+            }
+
+            _isPanicModeActive = isPanicModeActive;
+            _onPanicChanged?.Invoke(isPanicModeActive);
         }
 
         /// <summary>

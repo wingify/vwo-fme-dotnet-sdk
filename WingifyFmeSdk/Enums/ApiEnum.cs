@@ -31,6 +31,7 @@ namespace WingifyFmeSdk.Enums
         BATCH_FLUSH,
         SHUTDOWN,
         SET_ALIAS,
+        GET_STATUS,
     }
 
     public static class ApiEnumExtensions
@@ -57,6 +58,8 @@ namespace WingifyFmeSdk.Enums
                     return "shutdown";
                 case ApiEnum.SET_ALIAS:
                     return "setAlias";
+                case ApiEnum.GET_STATUS:
+                    return "getStatus";
                 default:
                     throw new ArgumentOutOfRangeException(nameof(apiEnum), apiEnum, null);
             }

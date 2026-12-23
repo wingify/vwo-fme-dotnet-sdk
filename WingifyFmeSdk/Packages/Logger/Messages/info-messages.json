@@ -48,5 +48,8 @@
   "SETTINGS_SNAPSHOT_STALE": "Rejecting stale/duplicate settings snapshot. Incoming: {incoming}, Last seen: {lastSeen}.",
   "SETTINGS_UPDATE_SKIPPED_STALE": "Skipping stale settings update. Timestamp: {timestamp} (already seen newer).",
   "POLLING_SETTINGS_STALE": "Polling skipped stale settings. Timestamp: {timestamp} (already seen newer).",
-  "USAGE_TRACKING_DISPATCHED": "FE track usage call dispatched for Account ID:{accountId}, User ID:{userId}, and feature key:{featureKey}"
+  "USAGE_TRACKING_DISPATCHED": "FE track usage call dispatched for Account ID:{accountId}, User ID:{userId}, and feature key:{featureKey}",
+  "SHUTDOWN_ALREADY_COMPLETED": "SDK shutdown has already completed. No further shutdown work will run.",
+  "SHUTDOWN_COMPLETED_WITH_FLUSH": "SDK shutdown completed after flushing pending batch events.",
+  "SHUTDOWN_COMPLETED_WITHOUT_FLUSH": "SDK shutdown completed with no batch queue to flush."
 }

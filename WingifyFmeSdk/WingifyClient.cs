@@ -30,6 +30,7 @@ using WingifyFmeSdk.Models.Schemas;
 using System.Linq;
 using WingifyFmeSdk.Packages.Logger.Core;
 using WingifyFmeSdk.Enums;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace WingifyFmeSdk
@@ -48,6 +49,13 @@ namespace WingifyFmeSdk
         private BatchEventQueue batchEventQueue;
         private WingifyBuilder vwoBuilder;
         private readonly PanicModeForcedRefreshControlService panicControl = new PanicModeForcedRefreshControlService();
+        private SdkStatusCodeEnum _lifecycleStatus = SdkStatusCodeEnum.SDK_INITIALIZING;
+        private bool _areSettingsValid;
+        private bool _isShutdown;
+        private bool _isShuttingDown;
+        private int _shutdownOwnerThreadId;
+        private ManualResetEventSlim _shutdownCompleted;
+        private readonly object _shutdownLock = new object();
         
         public BatchEventQueue BatchEventQueue
         {
@@ -68,15 +76,38 @@ namespace WingifyFmeSdk
                 this.options = options;
                 this.vwoBuilder = vwoBuilder;
                 this.isAliasingEnabled = options.IsAliasingEnabled;
+                // Hook panic on/off into init OnStatus and GetStatus(), matching Node lifecycle.
+                this.panicControl.SetOnPanicChanged(isPanicModeActive =>
+                {
+                    if (isPanicModeActive)
+                    {
+                        HandlePanicModeTurnedOn();
+                    }
+                    else
+                    {
+                        HandlePanicModeTurnedOff();
+                    }
+                });
                 // Discard the batch queue immediately if panic latches off → on (TTS-3132).
                 this.panicControl.SetOnPanicActivated(HandlePanicActivated);
-                if (settings == null)
+                if (settings is null)
                 {
+                    SetLifecycleStatus(SdkStatusCodeEnum.SDK_INIT_FAILED);
                     vwoClientInstance = this;
                     return;
                 }
                 this.Settings = settings;
                 this.processedSettings = JsonConvert.DeserializeObject<Settings>(settings, JsonSerializerSettings);
+                // validate settings schema before processing so that provided invalid settings object is not processed
+                if (this.processedSettings == null || !new SettingsSchema().IsSettingsValid(this.processedSettings))
+                {
+                    SetLifecycleStatus(SdkStatusCodeEnum.SDK_INIT_FAILED);
+                    vwoClientInstance = this;
+                    LogManager.GetInstance().ErrorLog("SETTINGS_SCHEMA_INVALID", new Dictionary<string, string> { }, new Dictionary<string, object> { { "an", ApiEnum.INIT.GetValue() } }, false);
+                    return;
+                }
+
+                this._areSettingsValid = true;
                 SettingsUtil.ProcessSettings(this.processedSettings);
                 // Init URL version with collection prefix
                 UrlService.Init(this.processedSettings.CollectionPrefix);
@@ -87,9 +118,21 @@ namespace WingifyFmeSdk
                 HandleSettingsControlFlags(settings, SettingsControlApplyMode.APPLY);
 
                 vwoClientInstance = this;
+                SetLifecycleStatus(ResolveLifecycleStatusAfterClientSetup());
             }
             catch (Exception exception)
             {
+                SetLifecycleStatus(SdkStatusCodeEnum.SDK_INIT_FAILED);
+                vwoClientInstance = this;
+                try
+                {
+                    this.vwoBuilder?.StopPolling();
+                }
+                catch
+                {
+                    // Keep the original setup error as the meaningful failure.
+                }
+
                 LogManager.GetInstance().ErrorLog("ERROR_PARSING_SETTINGS", new Dictionary<string, string> { { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.INIT.GetValue() } });
             }
         }
@@ -270,6 +313,7 @@ namespace WingifyFmeSdk
                 string userId = $"{settingsManager.AccountId}_{settingsManager.SdkKey}";
                 string uuid = UUIDUtils.GetUUID(userId, settingsManager.AccountId.ToString());
                 NetworkUtil.SendPanicCollectHeartbeatRequest(this.processedSettings, uuid, userId);
+                SyncLifecycleStatusWithPanicLatch();
             }
             catch
             {
@@ -740,32 +784,291 @@ namespace WingifyFmeSdk
         }
 
         /// <summary>
-        /// Stops SDK background activities (e.g. polling and batching).
+        /// Returns this client's current lifecycle status.
         /// </summary>
+        /// <returns>A snapshot of the current lifecycle status.</returns>
+        public SdkStatus GetStatus()
+        {
+            LoggerService.Log(LogLevelEnum.DEBUG, "API_CALLED",
+                new Dictionary<string, string> { { "apiName", ApiEnum.GET_STATUS.GetValue() } });
+            return new SdkStatus(_lifecycleStatus);
+        }
+
+        /// <summary>
+        /// Picks the status after client setup. Invalid settings fail first. Panic then wins over initialized.
+        /// </summary>
+        /// <returns>
+        /// <see cref="SdkStatusCodeEnum.SDK_INIT_FAILED"/>, <see cref="SdkStatusCodeEnum.SDK_TURNED_OFF"/>, or <see cref="SdkStatusCodeEnum.SDK_INITIALIZED"/>.
+        /// </returns>
+        private SdkStatusCodeEnum ResolveLifecycleStatusAfterClientSetup()
+        {
+            if (!_areSettingsValid)
+            {
+                return SdkStatusCodeEnum.SDK_INIT_FAILED;
+            }
+
+            // Panic is on, so the SDK is up but turned off.
+            if (panicControl.IsPanicModeActivated())
+            {
+                return SdkStatusCodeEnum.SDK_TURNED_OFF;
+            }
+
+            return SdkStatusCodeEnum.SDK_INITIALIZED;
+        }
+
+        /// <summary>
+        /// Sets status to <see cref="SdkStatusCodeEnum.SDK_TURNED_OFF"/> and tells <c>OnStatus</c>.
+        /// Does nothing after shutdown.
+        /// </summary>
+        /// <returns>void</returns>
+        private void HandlePanicModeTurnedOn()
+        {
+            if (_isShutdown)
+            {
+                return;
+            }
+
+            SetLifecycleStatus(SdkStatusCodeEnum.SDK_TURNED_OFF);
+            SdkStatusNotifier.Notify(GetLifecycleStatusCallback(), SdkStatusCodeEnum.SDK_TURNED_OFF);
+        }
+
+        /// <summary>
+        /// Sets status back to <see cref="SdkStatusCodeEnum.SDK_INITIALIZED"/> when panic clears.
+        /// Does nothing after shutdown, or when settings were never valid.
+        /// </summary>
+        /// <returns>void</returns>
+        private void HandlePanicModeTurnedOff()
+        {
+            if (_isShutdown || !_areSettingsValid)
+            {
+                return;
+            }
+
+            SetLifecycleStatus(SdkStatusCodeEnum.SDK_INITIALIZED);
+            SdkStatusNotifier.Notify(GetLifecycleStatusCallback(), SdkStatusCodeEnum.SDK_INITIALIZED);
+        }
+
+        /// <summary>
+        /// If panic is off but status is still <see cref="SdkStatusCodeEnum.SDK_TURNED_OFF"/>, move it back to initialized.
+        /// Used when a later ping clears panic and the earlier hook was missed.
+        /// </summary>
+        /// <returns>void</returns>
+        private void SyncLifecycleStatusWithPanicLatch()
+        {
+            if (_isShutdown || !_areSettingsValid)
+            {
+                return;
+            }
+
+            if (!panicControl.IsPanicModeActivated()
+                && _lifecycleStatus == SdkStatusCodeEnum.SDK_TURNED_OFF)
+            {
+                HandlePanicModeTurnedOff();
+            }
+        }
+
+        /// <summary>
+        /// Reads the <c>OnStatus</c> callback from init options. Shutdown updates use this same callback.
+        /// </summary>
+        /// <returns>The init <c>OnStatus</c> callback, or <c>null</c> when none was given.</returns>
+        private Action<SdkStatus> GetLifecycleStatusCallback()
+        {
+            return this.options?.OnStatus;
+        }
+
+        /// <summary>
+        /// Saves the status, then calls init <c>OnStatus</c>.
+        /// </summary>
+        /// <param name="statusCode">Status to save and send to the caller.</param>
+        /// <returns>void</returns>
+        private void NotifyLifecycleStatus(SdkStatusCodeEnum statusCode)
+        {
+            SetLifecycleStatus(statusCode);
+            SdkStatusNotifier.Notify(GetLifecycleStatusCallback(), statusCode);
+        }
+
+        /// <summary>
+        /// Stops polling and batching started during a failed first initialization.
+        /// Lifecycle status stays <see cref="SdkStatusCodeEnum.SDK_INIT_FAILED"/>; shutdown statuses are not emitted.
+        /// The POST request channel is not drained here because it is process-wide and <see cref="Shutdown"/> completes it permanently.
+        /// The client instance is kept so <see cref="GetStatus"/> can still report <see cref="SdkStatusCodeEnum.SDK_INIT_FAILED"/>.
+        /// </summary>
+        /// <remarks>
+        /// Call only from the first <c>Init</c> failure path. Settings fetch failures during polling must not use this.
+        /// </remarks>
+        internal void StopBackgroundWorkAfterInitFailure()
+        {
+            try
+            {   
+                // Flush batch queue if batching is used
+                if (this.vwoBuilder != null && this.vwoBuilder.IsBatchingUsed && this.batchEventQueue != null)
+                {
+                    this.batchEventQueue.FlushAndClearTimer();
+                }
+
+                // Stop polling
+                this.vwoBuilder?.StopPolling();
+            }
+            catch
+            {
+                // Stop polling if an error occurs during the stop background work after init failure
+                try
+                {
+                    this.vwoBuilder?.StopPolling();
+                }
+                catch
+                {
+                    // Keep SDK_INIT_FAILED as the meaningful outcome.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Stops this client. Sends leftover events, then stops polling.
+        /// Init <c>OnStatus</c> gets <see cref="SdkStatusCodeEnum.SDK_SHUTTING_DOWN"/>, then
+        /// <see cref="SdkStatusCodeEnum.SDK_SHUTDOWN"/> or <see cref="SdkStatusCodeEnum.SDK_SHUTDOWN_FAILED"/>.
+        /// If shutdown is already running, this call waits. If that shutdown fails, this call tries again.
+        /// If shutdown already finished, a later call returns and sends <see cref="SdkStatusCodeEnum.SDK_SHUTDOWN"/>.
+        /// Shutdown failure is reported as <see cref="SdkStatusCodeEnum.SDK_SHUTDOWN_FAILED"/> and does not throw.
+        /// </summary>
+        /// <returns>void</returns>
         public void Shutdown()
         {
-            try {
-                LoggerService.Log(LogLevelEnum.DEBUG, "API_CALLED", new Dictionary<string, string> { { "apiName", ApiEnum.SHUTDOWN.GetValue() } });
+            LoggerService.Log(LogLevelEnum.DEBUG, "API_CALLED",
+                new Dictionary<string, string> { { "apiName", ApiEnum.SHUTDOWN.GetValue() } });
 
-                // stop polling thread
+            while (true)
+            {
+                ManualResetEventSlim waitHandle = null;
+                bool startedShutdown = false;
+
+                lock (_shutdownLock)
+                {
+                    // Already done. Tell this caller shutdown is complete and return.
+                    if (_isShutdown)
+                    {
+                        LoggerService.Log(LogLevelEnum.INFO, "SHUTDOWN_ALREADY_COMPLETED", null);
+                        SdkStatusNotifier.Notify(GetLifecycleStatusCallback(), SdkStatusCodeEnum.SDK_SHUTDOWN);
+                        return;
+                    }
+
+                    if (_isShuttingDown)
+                    {
+                        // Same-thread re-entry from OnStatus cannot wait; that would deadlock this synchronous API.
+                        if (_shutdownOwnerThreadId == Thread.CurrentThread.ManagedThreadId)
+                        {
+                            return;
+                        }
+
+                        waitHandle = _shutdownCompleted;
+                    }
+                    else
+                    {
+                        // Save the wait handle before shutdown work starts, so a later call can wait on this run.
+                        _isShuttingDown = true;
+                        _shutdownOwnerThreadId = Thread.CurrentThread.ManagedThreadId;
+                        _shutdownCompleted = new ManualResetEventSlim(false);
+                        startedShutdown = true;
+                    }
+                }
+
+                if (!startedShutdown)
+                {
+                    waitHandle.Wait();
+                    lock (_shutdownLock)
+                    {
+                        if (_isShutdown)
+                        {
+                            return;
+                        }
+
+                        if (_lifecycleStatus != SdkStatusCodeEnum.SDK_SHUTDOWN_FAILED)
+                        {
+                            return;
+                        }
+                    }
+
+                    // The running shutdown failed. Retry, matching Node waiting-caller behavior.
+                    continue;
+                }
+
+                ExecuteShutdown();
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Runs shutdown work: tell the caller it started, flush, drain, stop polling, then tell finished or failed.
+        /// </summary>
+        /// <returns>void</returns>
+        private void ExecuteShutdown()
+        {
+            try
+            {
+                // Tell the caller shutdown has started.
+                NotifyLifecycleStatus(SdkStatusCodeEnum.SDK_SHUTTING_DOWN);
+
+                // Flush batch queue before stopping polling, matching Node shutdown order.
+                if (this.vwoBuilder != null && this.vwoBuilder.IsBatchingUsed && this.batchEventQueue != null)
+                {
+                    this.batchEventQueue.FlushAndClearTimer();
+                    LoggerService.Log(LogLevelEnum.INFO, "SHUTDOWN_COMPLETED_WITH_FLUSH", null);
+                }
+                else
+                {
+                    LoggerService.Log(LogLevelEnum.INFO, "SHUTDOWN_COMPLETED_WITHOUT_FLUSH", null);
+                }
+
+                NetworkUtil.DrainPostRequestQueueAsync().GetAwaiter().GetResult();
+                LoggerService.Log(LogLevelEnum.INFO, "NETWORK_REQUEST_CHANNEL_DRAINED", null);
+
                 this.vwoBuilder?.StopPolling();
                 LoggerService.Log(LogLevelEnum.INFO, "POLLING_CLEARED", null);
 
-                // if batching enabled, call the flushEvents method
-                if (this.vwoBuilder.IsBatchingUsed)
-                {
-                    this.batchEventQueue.FlushAndClearTimer();
-                    LoggerService.Log(LogLevelEnum.INFO, "BATCH_QUEUE_FLUSHED", null);
-                }
-
-                // ensure channel is fully drained and all network calls are completed
-                NetworkUtil.DrainPostRequestQueueAsync().GetAwaiter().GetResult();
-                LoggerService.Log(LogLevelEnum.INFO, "NETWORK_REQUEST_CHANNEL_DRAINED", null);
-            } 
+                _isShutdown = true;
+                // Tell the caller shutdown is done.
+                NotifyLifecycleStatus(SdkStatusCodeEnum.SDK_SHUTDOWN);
+            }
             catch (Exception exception)
             {
-                LogManager.GetInstance().ErrorLog("API_THROW_ERROR", new Dictionary<string, string> { { "apiName", ApiEnum.SHUTDOWN.GetValue() }, { "err", FunctionUtil.GetFormattedErrorMessage(exception) } }, new Dictionary<string, object> { { "an", ApiEnum.SHUTDOWN.GetValue() } });
+                // Leave _isShutdown false so Shutdown() can be tried again.
+                NotifyLifecycleStatus(SdkStatusCodeEnum.SDK_SHUTDOWN_FAILED);
+                try
+                {
+                    this.vwoBuilder?.StopPolling();
+                }
+                catch
+                {
+                    // Preserve the primary shutdown error.
+                }
+
+                LogManager.GetInstance().ErrorLog("API_THROW_ERROR",
+                    new Dictionary<string, string>
+                    {
+                        { "apiName", ApiEnum.SHUTDOWN.GetValue() },
+                        { "err", FunctionUtil.GetFormattedErrorMessage(exception) }
+                    },
+                    new Dictionary<string, object> { { "an", ApiEnum.SHUTDOWN.GetValue() } });
             }
+            finally
+            {
+                lock (_shutdownLock)
+                {
+                    // Wake any caller that waited on this shutdown.
+                    _isShuttingDown = false;
+                    _shutdownOwnerThreadId = 0;
+                    _shutdownCompleted?.Set();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Updates the stored lifecycle status for <see cref="GetStatus"/>.
+        /// </summary>
+        /// <param name="lifecycleStatus">New lifecycle status.</param>
+        private void SetLifecycleStatus(SdkStatusCodeEnum lifecycleStatus)
+        {
+            _lifecycleStatus = lifecycleStatus;
         }
 
         /// <summary>

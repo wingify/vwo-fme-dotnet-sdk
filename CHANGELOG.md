@@ -5,6 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.90.0] - 2026-11-19
+
+### Added
+
+- SDK lifecycle status: `OnStatus` on init options and `GetStatus()`. Shutdown reports through the same `OnStatus` callback.
+- Public types `SdkStatus` and `SdkStatusCodeEnum` (name-only statuses; no numeric codes).
+- Panic (disable mode) reports `SDK_TURNED_OFF`. When panic clears, status returns to `SDK_INITIALIZED`.
+
+### Changed
+
+- Failed settings init returns the client with `SDK_INIT_FAILED` so `GetStatus()` can be read.
+- Missing `SdkKey` or `AccountId` also returns the client with `SDK_INIT_FAILED`.
+- `Shutdown()` reports `SDK_SHUTDOWN_FAILED` through `OnStatus` and `GetStatus()` and does not throw. A later `Shutdown()` can retry. If shutdown is already running, a later call waits.
+
+```csharp
+using WingifyFmeSdk;
+using WingifyFmeSdk.Enums;
+using WingifyFmeSdk.Models.User;
+
+var client = Wingify.Init(new WingifyInitOptions
+{
+    SdkKey = "your-sdk-key",
+    AccountId = 123456,
+    OnStatus = status =>
+    {
+        Console.WriteLine(status.Status);
+        // SDK_INITIALIZING, SDK_INITIALIZED, SDK_TURNED_OFF, SDK_SHUTTING_DOWN, SDK_SHUTDOWN
+    },
+});
+
+if (client is null || client.GetStatus().Status == SdkStatusCodeEnum.SDK_INIT_FAILED)
+{
+    // Heard SDK_INIT_FAILED via OnStatus
+    return;
+}
+
+if (client.GetStatus().Status == SdkStatusCodeEnum.SDK_INITIALIZED)
+{
+    // Use GetFlag / TrackEvent / etc.
+}
+
+client.Shutdown();
+// SDK_SHUTTING_DOWN → SDK_SHUTDOWN, or SDK_SHUTDOWN_FAILED
+```
+
 ## [1.85.0] - 2026-11-12
 
 ### Added

@@ -178,10 +178,107 @@ To customize the SDK further, additional parameters can be passed to the `Init()
 | `MaxConcurrentThreads`  | Maximum number of concurrent network worker threads used for processing queued requests.                      | No           | `int?`          | See [Network concurrency and queue configuration](#network-concurrency-and-queue-configuration)                             |
 | `MaxRequestQueueCapacity` | Maximum number of queued requests buffered in memory before oldest events are dropped.                    | No           | `int?`          | See [Network concurrency and queue configuration](#network-concurrency-and-queue-configuration) |
 | `ProxyUrl`         | Custom proxy URL for redirecting all SDK network requests (settings, tracking, etc.) through your own proxy server | No           | `string`        | See [Proxy](#proxy) section |
+| `OnStatus`         | Callback for SDK start, stop, and panic (disable mode) updates. Shutdown reports through this same callback.         | No           | `Action<SdkStatus>` | See [SDK Status](#sdk-status) section |
 
 Refer to the [official VWO documentation](https://developers.vwo.com/v2/docs/fme-dotnet-install) for additional parameter details.
 
+### SDK Status
+
+Use `OnStatus` to listen for lifecycle changes, and `GetStatus()` to read the current state.
+
+Pass `OnStatus` to `Init` to hear when the SDK starts, stops, or is turned off. You get `SDK_INITIALIZING`, then `SDK_INITIALIZED` if ready, or `SDK_INIT_FAILED` if start failed. If settings could not be used, or `SdkKey` / `AccountId` is missing, `Init` still returns the client and `GetStatus()` is `SDK_INIT_FAILED`. Panic mode sends `SDK_TURNED_OFF`, then `SDK_INITIALIZED` when panic clears. The same callback gets `SDK_SHUTTING_DOWN`, then `SDK_SHUTDOWN` or `SDK_SHUTDOWN_FAILED` when you call `Shutdown()`. `Shutdown()` does not throw on `SDK_SHUTDOWN_FAILED`.
+
+Do not call `GetFlag` / `TrackEvent` until `GetStatus().Status` is `SDK_INITIALIZED`.
+
+If a later settings poll fails after a successful init, status stays `SDK_INITIALIZED`. The SDK is not shut down.
+
+| Status | When |
+|---|---|
+| `SDK_INITIALIZING` | `Init` started |
+| `SDK_INITIALIZED` | Client is ready |
+| `SDK_INIT_FAILED` | `Init` failed |
+| `SDK_TURNED_OFF` | Panic (disable mode) is on |
+| `SDK_SHUTTING_DOWN` | `Shutdown` started |
+| `SDK_SHUTDOWN` | `Shutdown` finished |
+| `SDK_SHUTDOWN_FAILED` | `Shutdown` failed |
+
+If SDK version less than 1.50.0, use the VWO snippet. If SDK version 1.50.0 or later, we recommend switching to the Wingify snippet.
+
+<details>
+<summary>Wingify (SDK version &gt;= 1.50.0) — recommended</summary>
+
+```csharp
+using System;
+using WingifyFmeSdk;
+using WingifyFmeSdk.Enums;
+using WingifyFmeSdk.Models.User;
+
+var client = Wingify.Init(new WingifyInitOptions
+{
+    SdkKey = "32-alpha-numeric-sdk-key",
+    AccountId = 123456,
+    OnStatus = status =>
+    {
+        Console.WriteLine(status.Status);
+        // SDK_INITIALIZING, SDK_INITIALIZED, SDK_TURNED_OFF, SDK_SHUTTING_DOWN, SDK_SHUTDOWN
+    },
+});
+
+if (client is null || client.GetStatus().Status == SdkStatusCodeEnum.SDK_INIT_FAILED)
+{
+    // OnStatus already received SDK_INIT_FAILED
+    return;
+}
+
+if (client.GetStatus().Status == SdkStatusCodeEnum.SDK_INITIALIZED)
+{
+    // Use GetFlag / TrackEvent / etc.
+}
+
+client.Shutdown();
+// SDK_SHUTTING_DOWN → SDK_SHUTDOWN, or SDK_SHUTDOWN_FAILED
+```
+
+</details>
+
+<details>
+<summary>VWO (SDK version &lt; 1.50.0)</summary>
+
+```csharp
+using System;
+using VWOFmeSdk;
+using VWOFmeSdk.Models.User;
+using WingifyFmeSdk.Enums;
+
+var client = VWO.Init(new VWOInitOptions
+{
+    SdkKey = "32-alpha-numeric-sdk-key",
+    AccountId = 123456,
+    OnStatus = status =>
+    {
+        Console.WriteLine(status.Status);
+        // SDK_INITIALIZING, SDK_INITIALIZED, SDK_TURNED_OFF, SDK_SHUTTING_DOWN, SDK_SHUTDOWN
+    },
+});
+
+if (client is null || client.GetStatus().Status == SdkStatusCodeEnum.SDK_INIT_FAILED)
+{
+    // OnStatus already received SDK_INIT_FAILED
+    return;
+}
+
+if (client.GetStatus().Status == SdkStatusCodeEnum.SDK_INITIALIZED)
+{
+    // Use GetFlag / TrackEvent / etc.
+}
+
+client.Shutdown();
+```
+
+</details>
+
 ---
+
 
 ## User Context
 

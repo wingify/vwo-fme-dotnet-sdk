@@ -362,3 +362,5 @@ coverage.hits
 
 VWOSdk.DemoApp/
 /.editorconfig.inferred
+
+local/
