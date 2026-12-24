@@ -104,6 +104,8 @@ namespace WingifyFmeSdk.Api
                                 LoggerService.Log(LogLevelEnum.INFO, "STORED_HOLDOUT_DECISION_FOUND", new Dictionary<string, string> { { "featureKey", featureKey }, { "userId", context.Id }, { "holdoutId", holdout.Id.ToString() } });
 
                                 // evaluate the new holdouts in settings file and send the impression for them
+                                // the evaluator has to be primed first as their segments are validated here
+                                SegmentationManager.GetInstance().SetContextualData(settings, feature, context);
                                 // destructuring the result to get the matched holdouts, not matched holdouts and holdout payloads
                                 Tuple<List<Holdout>, List<Holdout>, List<Dictionary<string, object>>> matchedHoldoutsResult = HoldoutUtil.GetMatchedHoldouts(settings, feature, context, storedData);
                                 List<Holdout> matchedHoldouts = matchedHoldoutsResult.Item1 ?? new List<Holdout>();
@@ -594,6 +596,8 @@ namespace WingifyFmeSdk.Api
                     { "featureKey", featureKey },
                     { "status", getFlag.IsEnabled() ? "enabled" : "disabled" }
                 });
+                // impact counts every evaluated user, including those who fail targeting, so reports need the attribute values either way
+                PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
                 ImpressionUtil.CreateAndSendImpressionForVariationShown(
                     settings,
                     (int)feature.ImpactCampaign.CampaignId,

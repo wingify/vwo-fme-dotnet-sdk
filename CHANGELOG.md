@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.95.0] - 2026-12-24
+
+### Added
+
+- Added `CustomAttributes` on the user context (`WingifyContext` / `VWOContext`). Campaign, feature, and holdout segments can target them with the `custom_attribute` operator, using the same operators as custom variables. When campaign pre-segmentation passes, the campaign has no segment, or the user is forced to a variation, every custom attribute is included on the variation-shown event. Holdout impressions include every custom attribute for both in holdout and not in holdout. Impact analysis impressions include every custom attribute for both Flag On and Flag Off. If the same key is also in `CustomVariables`, that value is sent.
+
+  ```csharp
+  using System.Collections.Generic;
+  using WingifyFmeSdk;
+  using WingifyFmeSdk.Models;
+  using WingifyFmeSdk.Models.User;
+
+  var options = new WingifyInitOptions
+  {
+      AccountId = 123456,
+      SdkKey = "32-alpha-numeric-sdk-key"
+  };
+
+  var client = Wingify.Init(options);
+
+  var context = new WingifyContext
+  {
+      Id = "user-123",
+      // Custom variables for targeting with the custom_variable operator
+      CustomVariables = new Dictionary<string, object> { { "age", 25 } },
+      // Custom attributes for targeting with the custom_attribute operator,
+      // sent on the variation-shown event once the user qualifies
+      CustomAttributes = new Dictionary<string, object> { { "plan", "gold" } },
+      // Custom variable keys to also send on the variation-shown event
+      PostSegmentationVariables = new List<string> { "age" }
+  };
+
+  var flag = client.GetFlag("feature-key", context);
+  ```
+
 ## [1.90.0] - 2026-11-19
 
 ### Added

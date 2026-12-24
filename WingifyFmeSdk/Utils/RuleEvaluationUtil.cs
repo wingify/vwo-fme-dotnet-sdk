@@ -75,6 +75,9 @@ namespace WingifyFmeSdk.Utils
                     decision["experimentKey"] = campaign.Key;
                     decision["experimentVariationId"] = whitelistedVariation.Id;
 
+                    // force skips campaign pre-segmentation, so register attributes here before the impression is built
+                    PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
+
                     ImpressionUtil.CreateAndSendImpressionForVariationShown(
                         settings,
                         campaign.Id,

@@ -58,7 +58,10 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 case SegmentOperatorValueEnum.USER:
                     return new SegmentOperandEvaluator().EvaluateUserDSL(subDsl.ToString(), properties);
                 case SegmentOperatorValueEnum.CUSTOM_VARIABLE:
-                    return new SegmentOperandEvaluator().EvaluateCustomVariableDSL(subDsl, properties, context); 
+                    return new SegmentOperandEvaluator().EvaluateCustomVariableDSL(subDsl, properties, context);
+                case SegmentOperatorValueEnum.CUSTOM_ATTRIBUTE:
+                    // custom attributes live on the context, so they are read from there instead of the properties passed by the caller
+                    return new SegmentOperandEvaluator().EvaluateCustomVariableDSL(subDsl, GetCustomAttributesFromContext(), context);
                 case SegmentOperatorValueEnum.UA:
                     return new SegmentOperandEvaluator().EvaluateUserAgentDSL(subDsl.ToString(), context);
                 case SegmentOperatorValueEnum.IP:
@@ -72,6 +75,19 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Evaluators
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Reads the custom attributes from the user context so they can be matched like custom variables.
+        /// </summary>
+        /// <returns>Dictionary of custom attributes, or an empty dictionary when the context carries none.</returns>
+        private Dictionary<string, object> GetCustomAttributesFromContext()
+        {
+            if (context == null || context.CustomAttributes == null)
+            {
+                return new Dictionary<string, object>();
+            }
+            return context.CustomAttributes;
         }
 
         public bool Some(JToken dslNodes, Dictionary<string, object> customVariables)

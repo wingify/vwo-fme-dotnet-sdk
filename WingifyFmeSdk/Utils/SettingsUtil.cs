@@ -113,7 +113,7 @@ namespace WingifyFmeSdk.Utils
         /// <param name="settings"></param>
         private static void AddIsGatewayServiceRequiredFlag(Settings settings)
         {
-            var pattern = new Regex(@"\b(country|region|city|os|device_type|browser_string|ua|browser_version|os_version)\b|""custom_variable""\s*:\s*{\s*""name""\s*:\s*""inlist\([^)]*\)""");
+            var pattern = new Regex(@"\b(country|region|city|os|device_type|browser_string|ua|browser_version|os_version)\b|""(?:custom_variable|custom_attribute)""\s*:\s*{\s*""name""\s*:\s*""inlist\([^)]*\)""");
 
             if (settings.Features != null)
             {
@@ -173,7 +173,7 @@ namespace WingifyFmeSdk.Utils
             {
                 if (Regex.IsMatch(match.Value, @"\b(country|region|city|os|device_type|browser_string|ua|os_version|browser_version)\b"))
                 {
-                    if (!IsWithinCustomVariable(match.Index, jsonSegments))
+                    if (!IsWithinCustomOperandBlock(match.Index, jsonSegments))
                     {
                         return true;
                     }
@@ -187,14 +187,16 @@ namespace WingifyFmeSdk.Utils
         }
 
         /// <summary>
-        /// This method checks if the index is within a custom variable.
+        /// This method checks if the index is within a custom_variable or custom_attribute block.
         /// </summary>
         /// <param name="startIndex"></param>
         /// <param name="input"></param>
         /// <returns></returns>
-        private static bool IsWithinCustomVariable(int startIndex, string input)
+        private static bool IsWithinCustomOperandBlock(int startIndex, string input)
         {
-            var index = input.LastIndexOf("\"custom_variable\"", startIndex, StringComparison.Ordinal);
+            var customVariableIndex = input.LastIndexOf("\"custom_variable\"", startIndex, StringComparison.Ordinal);
+            var customAttributeIndex = input.LastIndexOf("\"custom_attribute\"", startIndex, StringComparison.Ordinal);
+            var index = Math.Max(customVariableIndex, customAttributeIndex);
             if (index == -1) return false;
 
             var closingBracketIndex = input.IndexOf("}", index, StringComparison.Ordinal);

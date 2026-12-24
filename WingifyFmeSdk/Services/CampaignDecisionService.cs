@@ -189,6 +189,8 @@ namespace WingifyFmeSdk.Services
                         : campaign.Name + "_" + campaign.RuleKey 
                     }
                 });
+                // no segment to satisfy, so every user qualifies and their custom attributes can be sent on the event
+                PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
                 return true;
             }
             else
@@ -204,6 +206,11 @@ namespace WingifyFmeSdk.Services
                     },
                     {"status", preSegmentationResult ? "passed" : "failed"}
                 });
+                if (preSegmentationResult)
+                {
+                    // user cleared the segment, so their custom attributes can be sent on the event
+                    PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
+                }
                 return preSegmentationResult;
             }
         }

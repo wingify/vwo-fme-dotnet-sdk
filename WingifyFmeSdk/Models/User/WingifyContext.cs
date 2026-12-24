@@ -29,6 +29,7 @@ namespace WingifyFmeSdk.Models.User
         private string userAgent = "";
         private string ipAddress = "";
         private Dictionary<string, object> customVariables = new Dictionary<string, object>();
+        private Dictionary<string, object> customAttributes = new Dictionary<string, object>();
         private Dictionary<string, object> variationTargetingVariables = new Dictionary<string, object>();
         private List<string> postSegmentationVariables = new List<string>();
         private GatewayService _vwo;
@@ -118,6 +119,15 @@ namespace WingifyFmeSdk.Models.User
         {
             get { return customVariables; }
             set { customVariables = value; }
+        }
+
+        /// <summary>
+        /// Gets or sets the custom attributes used by the custom_attribute segmentation operator.
+        /// </summary>
+        public Dictionary<string, object> CustomAttributes
+        {
+            get { return customAttributes; }
+            set { customAttributes = value; }
         }
 
         public Dictionary<string, object> VariationTargetingVariables

@@ -282,13 +282,16 @@ client.Shutdown();
 
 ## User Context
 
-The `VWOContext` object (or `WingifyContext` for SDK version 1.50.0 and later) uniquely identifies users and supports targeting and segmentation. It includes parameters like user ID, custom variables, user agent, and IP address.
+The `VWOContext` object (or `WingifyContext` for SDK version 1.50.0 and later) uniquely identifies users and supports targeting and segmentation. It includes parameters like user ID, custom variables, custom attributes, user agent, IP address, and platform variables.
+
+Custom attributes are matched by the `custom_attribute` operator in campaign, feature, and holdout segments, with the same operators as custom variables. When campaign pre-segmentation passes, the campaign has no segment, or the user is forced to a variation, every pair is included on the variation-shown event so VWO reports can be segmented on those values. Holdout impressions include every custom attribute for both in holdout and not in holdout, because both counts appear in reports. Impact analysis impressions include every custom attribute for both Flag On and Flag Off, because both groups are counted. If the same key is also in custom variables, the custom variable value is sent.
 
 ### Parameters Table
 | **Parameter**         | **Description**                                                              | **Required** | **Type**             |
 |-----------------------|------------------------------------------------------------------------------|--------------|----------------------|
 | `Id`                  | Unique identifier for the user.                                              | Yes          | `string`             |
-| `CustomVariables`     | Custom attributes for targeting.                                             | No           | `Dictionary<string, object>` |
+| `CustomVariables`     | Custom variables for targeting.                                              | No           | `Dictionary<string, object>` |
+| `CustomAttributes`    | Custom attributes for targeting. See [User Context](#user-context).          | No           | `Dictionary<string, object>` |
 | `UserAgent`           | User agent string for identifying the user's browser and operating system.   | No           | `string`             |
 | `IpAddress`           | IP address of the user.                                                      | No           | `string`             |
 | `PlatformVariables`   | Platform specific variables like web testing campaigns.                      | No           | `Dictionary<string, object>` |
@@ -305,6 +308,8 @@ var context = new VWOContext
 {
     Id = "unique_user_id",
     CustomVariables = new Dictionary<string, object> { { "age", 25 }, { "location", "US" } },
+    // Custom attributes are targeted by the custom_attribute operator in your segments
+    CustomAttributes = new Dictionary<string, object> { { "plan", "gold" } },
     UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
     IpAddress = "1.1.1.1",
     PlatformVariables = new Dictionary<string, object>
@@ -327,6 +332,8 @@ var context = new WingifyContext
 {
     Id = "unique_user_id",
     CustomVariables = new Dictionary<string, object> { { "age", 25 }, { "location", "US" } },
+    // Custom attributes are targeted by the custom_attribute operator in your segments
+    CustomAttributes = new Dictionary<string, object> { { "plan", "gold" } },
     UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
     IpAddress = "1.1.1.1",
     PlatformVariables = new Dictionary<string, object>

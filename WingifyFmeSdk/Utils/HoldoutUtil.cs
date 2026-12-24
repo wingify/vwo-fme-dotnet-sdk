@@ -117,6 +117,9 @@ namespace WingifyFmeSdk.Utils
                     });
                 }
 
+                // holdout impressions are sent for both in and not in, so reports need the attribute values either way
+                PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
+
                 // Determine variationId: 1 if IN holdout, 2 if NOT IN holdout
                 int variationId;
                 bool isInHoldout = false;
@@ -230,6 +233,9 @@ namespace WingifyFmeSdk.Utils
                 }
 
                 updatedNotInHoldoutIds.Add(holdoutId);
+
+                // this not in holdout impression is counted in reports, so the attribute values should ride along
+                PostSegmentationUtil.AttachCustomAttributesForPostSegmentation(context);
 
                 var payload = NetworkUtil.CreateHoldoutPayload(
                     settings,

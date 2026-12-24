@@ -6,7 +6,7 @@
     <AssemblyName>WingifyFmeSdk</AssemblyName>
     <TargetFrameworks>netstandard2.0;net6.0</TargetFrameworks>
     <PackageId>Wingify.FME.Sdk</PackageId>
-    <Version>1.90.0</Version>
+    <Version>1.95.0</Version>
     <Authors>VWO devs</Authors>
     <Company>Wingify</Company>
     <Product>VWO</Product>
@@ -147,6 +147,7 @@
     <Compile Include="..\WingifyFmeSdk\Utils\UserIdUtil.cs" Link="Utils\UserIdUtil.cs" />
     <Compile Include="..\WingifyFmeSdk\Utils\AliasingUtil.cs" Link="Utils\AliasingUtil.cs" />
     <Compile Include="..\WingifyFmeSdk\Utils\HoldoutUtil.cs" Link="Utils\HoldoutUtil.cs" />
+    <Compile Include="..\WingifyFmeSdk\Utils\PostSegmentationUtil.cs" Link="Utils\PostSegmentationUtil.cs" />
 
     <!-- Main Classes -->
     <Compile Include="..\WingifyFmeSdk\Wingify.cs" Link="Wingify.cs" />

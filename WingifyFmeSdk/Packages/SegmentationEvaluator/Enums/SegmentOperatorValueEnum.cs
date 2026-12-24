@@ -26,6 +26,7 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Enums
         NOT,
         OR,
         CUSTOM_VARIABLE,
+        CUSTOM_ATTRIBUTE,
         USER,
         COUNTRY,
         REGION,
@@ -61,6 +62,8 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Enums
                     return "or";
                 case SegmentOperatorValueEnum.CUSTOM_VARIABLE:
                     return "custom_variable";
+                case SegmentOperatorValueEnum.CUSTOM_ATTRIBUTE:
+                    return "custom_attribute";
                 case SegmentOperatorValueEnum.USER:
                     return "user";
                 case SegmentOperatorValueEnum.COUNTRY:
@@ -106,6 +109,8 @@ namespace WingifyFmeSdk.Packages.SegmentationEvaluator.Enums
                     return SegmentOperatorValueEnum.OR;
                 case "custom_variable":
                     return SegmentOperatorValueEnum.CUSTOM_VARIABLE;
+                case "custom_attribute":
+                    return SegmentOperatorValueEnum.CUSTOM_ATTRIBUTE;
                 case "user":
                     return SegmentOperatorValueEnum.USER;
                 case "country":

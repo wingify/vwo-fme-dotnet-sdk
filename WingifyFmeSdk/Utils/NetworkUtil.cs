@@ -248,17 +248,8 @@ namespace WingifyFmeSdk.Utils
                 properties.D.MsgId = GenerateMsgId(context.VwoUuid);
             }
 
-            // Add post-segmentation variables if they exist in custom variables
-            if (postSegmentationVariables != null && customVariables != null)
-            {
-                foreach (var key in postSegmentationVariables)
-                {
-                    if (customVariables.ContainsKey(key))
-                    {
-                        properties.D.Visitor.Props[key] = customVariables[key];
-                    }
-                }
-            }
+            // Add post-segmentation variables from custom variables and custom attributes
+            AddPostSegmentationVariablesToVisitorProps(properties, context);
 
             // Add IP address as a standard attribute if available
             if (!string.IsNullOrEmpty(ipAddress))
@@ -292,6 +283,38 @@ namespace WingifyFmeSdk.Utils
 
             var payload = ConvertEventArchPayloadToDictionary(properties);
             return RemoveNullValues(payload);
+        }
+
+        /// <summary>
+        /// Copies the keys registered for post-segmentation onto the visitor properties of the payload,
+        /// so Wingify reports can be segmented on those values after the impression is recorded.
+        /// </summary>
+        /// <param name="payload">The event payload whose visitor properties are updated.</param>
+        /// <param name="context">The user context holding the registered keys and their values.</param>
+        private static void AddPostSegmentationVariablesToVisitorProps(EventArchPayload payload, WingifyContext context)
+        {
+            var postSegmentationVariables = context?.PostSegmentationVariables;
+            if (postSegmentationVariables == null || postSegmentationVariables.Count == 0 || payload?.D?.Visitor == null)
+            {
+                return;
+            }
+
+            var customVariables = context.CustomVariables;
+            var customAttributes = context.CustomAttributes;
+            var visitorProps = payload.D.Visitor.Props;
+
+            foreach (var key in postSegmentationVariables)
+            {
+                // a custom variable wins over a custom attribute when the same key is present in both
+                if (customVariables != null && customVariables.ContainsKey(key))
+                {
+                    visitorProps[key] = customVariables[key];
+                }
+                else if (customAttributes != null && customAttributes.ContainsKey(key))
+                {
+                    visitorProps[key] = customAttributes[key];
+                }
+            }
         }
 
         /// <summary>
@@ -739,6 +762,9 @@ namespace WingifyFmeSdk.Utils
                 properties.D.VisId = context.VwoUuid;
                 properties.D.MsgId = GenerateMsgId(context.VwoUuid);
             }
+
+            // holdout impressions are variation shown events too, so registered keys ride along on visitor props
+            AddPostSegmentationVariablesToVisitorProps(properties, context);
 
             var payload = ConvertEventArchPayloadToDictionary(properties);
             return RemoveNullValues(payload);
